@@ -16,14 +16,47 @@ import {
   Animated,
   Vibration,
   BackHandler,
+  Image,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
+const STORAGE_KEY_V5 = '@barre_haute_v5';
 const STORAGE_KEY_V4 = '@barre_haute_v4';
 const STORAGE_KEY_V3 = '@barre_haute_v3';
 const STORAGE_KEY_V2 = '@barre_haute_v2';
 const MAX_ACTIVE_CURES = 5;
+
+const CHAPIN_ASSETS = {
+  peace: (() => {
+    try {
+      return require('./assets/chapin_peace.png');
+    } catch (e) {
+      return null;
+    }
+  })(),
+  idle: (() => {
+    try {
+      return require('./assets/chapin_idle.png');
+    } catch (e) {
+      return null;
+    }
+  })(),
+  talk: (() => {
+    try {
+      return require('./assets/chapin_talk.png');
+    } catch (e) {
+      return null;
+    }
+  })(),
+  roar: (() => {
+    try {
+      return require('./assets/chapin_roar.png');
+    } catch (e) {
+      return null;
+    }
+  })(),
+};
 
 const TAGS = [
   {
@@ -33,7 +66,7 @@ const TAGS = [
     color: '#EAB308',
     bgTint: '#29220F',
     description:
-      'Marche, sommeil, mobilité, force, endurance : les gestes qui entretiennent la vitalité et forgent un corps solide.',
+      'Du souffle à la vitalité : marche, sommeil, mobilité et endurance — les gestes simples qui gardent le corps affûté et prêt pour l’effort.',
   },
   {
     id: 'esprit',
@@ -42,7 +75,7 @@ const TAGS = [
     color: '#38BDF8',
     bgTint: '#0F2330',
     description:
-      'Lecture, langues, apprentissage, connaissance, spiritualité : les rituels qui forgent la clarté intellectuelle et élèvent la pensée.',
+      'De l’attention à la clarté : lecture, langues, étude et réflexion — creuser ce qui compte plutôt que d’empiler du bruit.',
   },
   {
     id: 'maitrise',
@@ -51,7 +84,7 @@ const TAGS = [
     color: '#A855F7',
     bgTint: '#221333',
     description:
-      'Écriture, création, compétences concrètes, construction, projets : enrichir sa boîte à outils et bâtir des choses durables.',
+      'De l’intention à l’exécution : écriture, craft, projets et technique — façonner du concret avec méthode et constance.',
   },
   {
     id: 'social',
@@ -60,7 +93,7 @@ const TAGS = [
     color: '#10B981',
     bgTint: '#0E2920',
     description:
-      'Écoute, échanges, prise de parole, amitié, présence : les attentions qui nourrissent le lien et font vivre la parole juste.',
+      'De la présence à la parole juste : écoute, échanges, entraide et loyauté — nourrir des liens solides sans s’éparpiller.',
   },
   {
     id: 'courage',
@@ -84,19 +117,19 @@ const RARITY_META = {
     label: 'Rare',
     color: '#38BDF8',
     bg: '#0E2536',
-    barterValue: 2,
+    barterValue: 1,
   },
   epique: {
     label: 'Épique',
     color: '#A855F7',
     bg: '#241236',
-    barterValue: 4,
+    barterValue: 1,
   },
   legendaire: {
     label: 'Légendaire',
     color: '#FACC15',
     bg: '#2E250B',
-    barterValue: 0,
+    barterValue: 1,
   },
   ultime: {
     label: 'Ultime',
@@ -390,7 +423,7 @@ const LORE_CHAPTERS = [
 
 Kael tenait le registre des archives basses. Chaque soir, il recopiait des pages qu'il n'avait pas écrites, entouré d'habitants au regard lisse, satisfaits d'une vie sans effort ni relief.
 
-Un soir d'automne, en déplaçant un coffre de cèdre au fond de la réserve, il découvrit une poutre de fer noirci sur laquelle une main ancienne avait gravé cinq entailles et une seule phrase : « Ce qui n'est pas éprouvé par ta propre main ne t'appartient pas. » Au-dessus des toits noyés de brume, tout en haut de la falaise nord, se dressait la silhouette éteinte du Fanal de la Barre Haute.`,
+Un soir d'automne, en déplaçant un coffre de cèdre au fond de la réserve, il découvrit une poutre de fer noirci sur laquelle une main ancienne avait gravé cinq entailles et une seule phrase : « Ce qui n'est pas éprouvé par ta propre main ne t'appartient pas. » Au-dessus des toits noyés de brume, tout en haut de la falaise nord, se dressait la silhouette éteinte du Fanal de la Barre Haute, guettée de l'ombre par le Chapin.`,
   },
   {
     number: 2,
@@ -501,19 +534,19 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Comment fonctionnent les jetons de tirage ?',
-    a: "Chaque validation quotidienne ajoute un jeton dans ta bourse commune. Son taux de réussite dépend du bonus d'XP de ton clic. Tu peux cocher tes cures en un tap, puis lancer tes tirages quand tu veux (×1 ou Tout lancer).",
+    a: "Chaque validation quotidienne ajoute un jeton dans ta bourse commune. Tu peux reporter manuellement sur un jeton pour faire monter sa chance (~+2,37 %) sans mur ni bouton « tout reporter », puis tirer quand tu veux.",
   },
   {
     q: "À quoi sert l'expérience (XP) ?",
-    a: "Tous les 100 XP sur un attribut, tu montes d'un niveau et gagnes un jeton d'XP boosté à réclamer (taux supérieur et rareté Rare minimum si ça tombe).",
+    a: "Tous les 100 XP sur un attribut, tu montes d'un niveau et gagnes un jeton d'XP boosté à réclamer (100 % au tout premier passage Niv. 0→1, puis 14–19 % à décimales, rareté Rare minimum si ça tombe).",
   },
   {
     q: 'Quelles récompenses en fin de cure ?',
     a: 'Aller au bout d’une cure d’au moins 7 jours garantit une relique : 7–13j (Commune), 14–29j (Rare/Épique), 30–59j (Épique/Légendaire), 60j+ (Légendaire).',
   },
   {
-    q: 'Que faire de mes reliques ?',
-    a: 'Tu peux les exposer dans ta galerie ou troquer les reliques Communes, Rares et Épiques pour débloquer les Chroniques. Les reliques Légendaires et Ultimes restent protégées à vie.',
+    q: 'Comment marche le troc au comptoir ?',
+    a: '1 relique = 1 point (3 reliques par chapitre). Les Rares et Épiques sélectionnées frémissent légèrement, et les Légendaires demandent 2 clics pour confirmer leur troc. Les Ultimes restent protégées à vie.',
   },
   {
     q: 'Pourquoi un plafond de 5 cures actives ?',
@@ -683,6 +716,45 @@ function AnimatedRevealRow({ children }) {
   );
 }
 
+function ShimmerBarterRow({ shouldShimmer, children }) {
+  const shakeX = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!shouldShimmer) {
+      shakeX.setValue(0);
+      return undefined;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shakeX, {
+          toValue: -2,
+          duration: 65,
+          useNativeDriver: true,
+        }),
+        Animated.timing(shakeX, {
+          toValue: 2,
+          duration: 65,
+          useNativeDriver: true,
+        }),
+        Animated.timing(shakeX, {
+          toValue: 0,
+          duration: 65,
+          useNativeDriver: true,
+        }),
+        Animated.delay(900),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [shouldShimmer, shakeX]);
+
+  return (
+    <Animated.View style={{ transform: [{ translateX: shakeX }] }}>
+      {children}
+    </Animated.View>
+  );
+}
+
 export default function App() {
   const [cures, setCures] = useState([]);
   const [archivedXp, setArchivedXp] = useState(emptyTagMap());
@@ -701,6 +773,13 @@ export default function App() {
     minute: 30,
   });
   const [hydrated, setHydrated] = useState(false);
+
+  // État du Chapin (Veilleur)
+  const [chapinMood, setChapinMood] = useState('peace'); // 'peace' | 'idle' | 'talk' | 'roar'
+  const [chapinLine, setChapinLine] = useState(
+    "La falaise te regarde. Coche juste, j'observe le reste."
+  );
+  const [selectedPurseTokenId, setSelectedPurseTokenId] = useState(null);
 
   // Navigation: 'home' | 'create' | 'tag' | 'relics'
   const [screen, setScreen] = useState('home');
@@ -721,7 +800,7 @@ export default function App() {
   const [numericModalCureId, setNumericModalCureId] = useState(null);
   const [numericInputVal, setNumericInputVal] = useState('');
 
-  const [journalModalState, setJournalModalState] = useState(null); // { cureId, date }
+  const [journalModalState, setJournalModalState] = useState(null);
   const [journalDraft, setJournalDraft] = useState('');
 
   const [menuCureId, setMenuCureId] = useState(null);
@@ -738,6 +817,8 @@ export default function App() {
 
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [faqModalOpen, setFaqModalOpen] = useState(false);
+  const [devModeUnlocked, setDevModeUnlocked] = useState(false);
+  const [faqTapCount, setFaqTapCount] = useState(0);
 
   // Modales Reliques / Lore / Tirages
   const [readingChapter, setReadingChapter] = useState(null);
@@ -746,21 +827,27 @@ export default function App() {
 
   const [barterChapter, setBarterChapter] = useState(null);
   const [barterSelection, setBarterSelection] = useState({});
+  const [armedLegendaries, setArmedLegendaries] = useState({});
 
-  const [drawResultsState, setDrawResultsState] = useState(null); // { items: [], showChapter1After: false }
+  const [drawResultsState, setDrawResultsState] = useState(null);
   const [revealedCount, setRevealedCount] = useState(0);
 
   // Toast animé
-  const [toast, setToast] = useState(null); // { text, accent }
+  const [toast, setToast] = useState(null);
   const toastY = useRef(new Animated.Value(-24)).current;
   const toastOpacity = useRef(new Animated.Value(0)).current;
   const toastTimer = useRef(null);
+  const chapinTimer = useRef(null);
+  const chapinTalkInterval = useRef(null);
 
-  // Pulse pour le bouton "Réclamer"
   const claimPulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     loadState();
+    return () => {
+      if (chapinTimer.current) clearTimeout(chapinTimer.current);
+      if (chapinTalkInterval.current) clearInterval(chapinTalkInterval.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -785,7 +872,15 @@ export default function App() {
     claimPulse.setValue(1);
   }, [claimableTokens.length, claimPulse]);
 
-  // Révélation séquentielle des résultats de tirage
+  useEffect(() => {
+    if (drawTokens.length === 0) {
+      setSelectedPurseTokenId(null);
+    } else if (!drawTokens.some((t) => t.id === selectedPurseTokenId)) {
+      const firstGift = drawTokens.find((t) => t.isFirstGift);
+      setSelectedPurseTokenId((firstGift || drawTokens[0]).id);
+    }
+  }, [drawTokens, selectedPurseTokenId]);
+
   useEffect(() => {
     if (!drawResultsState) return undefined;
     if (revealedCount >= drawResultsState.items.length) return undefined;
@@ -796,7 +891,6 @@ export default function App() {
     return () => clearTimeout(t);
   }, [drawResultsState, revealedCount]);
 
-  // Gestion bouton retour Android pour les écrans
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (screen === 'create') {
@@ -811,6 +905,41 @@ export default function App() {
     });
     return () => sub.remove();
   });
+
+  const triggerChapinReaction = (type, line, durationMs = 1800) => {
+    if (chapinTimer.current) clearTimeout(chapinTimer.current);
+    if (chapinTalkInterval.current) clearInterval(chapinTalkInterval.current);
+    setChapinLine(line);
+
+    if (type === 'roar') {
+      setChapinMood('roar');
+      chapinTimer.current = setTimeout(() => {
+        setChapinMood(screen === 'home' ? 'idle' : 'peace');
+      }, Math.max(2000, durationMs));
+      return;
+    }
+
+    let toggle = true;
+    setChapinMood('talk');
+    chapinTalkInterval.current = setInterval(() => {
+      toggle = !toggle;
+      setChapinMood(toggle ? 'talk' : 'idle');
+    }, 260);
+
+    chapinTimer.current = setTimeout(() => {
+      if (chapinTalkInterval.current) clearInterval(chapinTalkInterval.current);
+      setChapinMood(screen === 'home' ? 'idle' : 'peace');
+    }, durationMs);
+  };
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (screen !== 'home') {
+      setChapinMood('peace');
+    } else if (chapinMood === 'peace') {
+      setChapinMood('idle');
+    }
+  }, [screen, hydrated]);
 
   const showToast = (text, accent = '#10B981') => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -860,52 +989,42 @@ export default function App() {
 
   const loadState = async () => {
     try {
-      const rawV4 = await AsyncStorage.getItem(STORAGE_KEY_V4);
-      if (rawV4) {
-        const p = JSON.parse(rawV4);
-        if (p.cures) setCures(p.cures);
-        if (p.archivedXp) setArchivedXp({ ...emptyTagMap(), ...p.archivedXp });
-        if (p.grantedLevelsByTag)
-          setGrantedLevelsByTag({ ...emptyTagMap(), ...p.grantedLevelsByTag });
-        if (p.relicInventory) setRelicInventory(p.relicInventory);
-        if (p.discoveredRelics) setDiscoveredRelics(p.discoveredRelics);
-        if (p.unlockedChapters) setUnlockedChapters(p.unlockedChapters);
-        if (p.ultimatesUnlocked) setUltimatesUnlocked(p.ultimatesUnlocked);
-        if (p.drawTokens) setDrawTokens(p.drawTokens);
-        if (p.claimableTokens) setClaimableTokens(p.claimableTokens);
-        setWelcomeBonusUsed(!!p.welcomeBonusUsed);
-        setTutorialSeen(!!p.tutorialSeen);
-        if (p.reminder) setReminder(p.reminder);
-        if (!p.tutorialSeen) setTutorialOpen(true);
-        setHydrated(true);
-        return;
-      }
-
-      // Migration douce depuis v3 ou v2
-      const rawPrev =
+      const rawV5 = await AsyncStorage.getItem(STORAGE_KEY_V5);
+      const rawFallback =
+        rawV5 ||
+        (await AsyncStorage.getItem(STORAGE_KEY_V4)) ||
         (await AsyncStorage.getItem(STORAGE_KEY_V3)) ||
         (await AsyncStorage.getItem(STORAGE_KEY_V2));
-      if (rawPrev) {
-        const p = JSON.parse(rawPrev);
+
+      if (rawFallback) {
+        const p = JSON.parse(rawFallback);
         const migCures = p.cures || [];
         const migArch = { ...emptyTagMap(), ...(p.archivedXp || {}) };
         const xpMap = computeXpMapFromData(migCures, migArch);
         const migGranted = emptyTagMap();
         TAGS.forEach((t) => {
-          migGranted[t.id] = Math.floor((xpMap[t.id] || 0) / 100);
+          migGranted[t.id] = Math.max(
+            (p.grantedLevelsByTag && p.grantedLevelsByTag[t.id]) || 0,
+            Math.floor((xpMap[t.id] || 0) / 100)
+          );
         });
         const migChapters = p.unlockedChapters || [];
         const migDisc = { ...(p.discoveredRelics || {}) };
         const migInv = { ...(p.relicInventory || {}) };
-        const migUlt = [];
-        if (LORE_CHAPTERS.every((ch) => migChapters.includes(ch.number))) {
+        const migUlt = [...(p.ultimatesUnlocked || [])];
+        if (
+          LORE_CHAPTERS.every((ch) => migChapters.includes(ch.number)) &&
+          !migUlt.includes(ULTIMATE_RELIC_S1.id)
+        ) {
           migUlt.push(ULTIMATE_RELIC_S1.id);
           migDisc[ULTIMATE_RELIC_S1.id] = true;
           migInv[ULTIMATE_RELIC_S1.id] = 1;
         }
         const hasHistory =
+          !!p.welcomeBonusUsed ||
           migCures.some((c) => c.logs && c.logs.length > 0) ||
           Object.values(migArch).some((v) => v > 0);
+
         setCures(migCures);
         setArchivedXp(migArch);
         setGrantedLevelsByTag(migGranted);
@@ -913,10 +1032,12 @@ export default function App() {
         setDiscoveredRelics(migDisc);
         setUnlockedChapters(migChapters);
         setUltimatesUnlocked(migUlt);
+        setDrawTokens(p.drawTokens || []);
+        setClaimableTokens(p.claimableTokens || []);
         setWelcomeBonusUsed(hasHistory);
-        setTutorialSeen(migCures.length > 0);
+        setTutorialSeen(!!p.tutorialSeen || migCures.length > 0);
         if (p.reminder) setReminder(p.reminder);
-        if (migCures.length === 0) setTutorialOpen(true);
+        if (!p.tutorialSeen && migCures.length === 0) setTutorialOpen(true);
       } else {
         setTutorialOpen(true);
       }
@@ -984,7 +1105,7 @@ export default function App() {
     setReminder(next.reminder);
 
     try {
-      await AsyncStorage.setItem(STORAGE_KEY_V4, JSON.stringify(next));
+      await AsyncStorage.setItem(STORAGE_KEY_V5, JSON.stringify(next));
     } catch (e) {
       console.log('Erreur sauvegarde:', e);
     }
@@ -1203,6 +1324,11 @@ export default function App() {
 
     resetCreateForm();
     setScreen('home');
+    triggerChapinReaction(
+      'talk',
+      `« ${cleanTitle} » sur ${targetDays}j. On verra si tes pas suivent.`,
+      1900
+    );
     showToast(`Cure « ${cleanTitle} » lancée !`, getTagObj(newCure.tagId).color);
   };
 
@@ -1212,7 +1338,6 @@ export default function App() {
     const today = getTodayKey();
     const existingIdx = targetCure.logs.findIndex((l) => l.date === today);
 
-    // Correction d'une saisie chiffrée du même jour sans re-générer d'XP ni de jeton
     if (existingIdx >= 0) {
       const nextCures = cures.map((c) => {
         if (c.id !== cureId) return c;
@@ -1225,13 +1350,18 @@ export default function App() {
       });
       await persistAll({ cures: nextCures });
       safeVibrate(20);
+      triggerChapinReaction(
+        'talk',
+        'Correction notée. Ne triche pas avec les chiffres.',
+        1600
+      );
       showToast(`Saisie mise à jour (${numericValue} ${targetCure.unit})`, '#38BDF8');
       return;
     }
 
     const { multiplier } = computeMomentum();
     const baseXp = Math.round(20 * multiplier);
-    const sparkXp = Math.floor(Math.random() * 19) + 4; // 4 à 22 XP bonus
+    const sparkXp = Math.floor(Math.random() * 19) + 4;
     const isVeryFirstClick = !welcomeBonusUsed;
 
     const prevTagXp = tagXpMap[targetCure.tagId] || 0;
@@ -1277,7 +1407,6 @@ export default function App() {
       };
     });
 
-    // Jeton quotidien stocké avec sa décimale exacte indexée sur sparkXp & momentum
     const dailyChance = makeDailyTokenChance(sparkXp, multiplier);
     const dailyToken = {
       id: `d_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
@@ -1289,7 +1418,6 @@ export default function App() {
     };
     const nextDrawTokens = [...drawTokens, dailyToken];
 
-    // Paliers XP -> jetons boostés réclamables
     const newTotalTagXp = prevTagXp + baseXp + sparkXp + welcomeXp;
     const newLevel = Math.floor(newTotalTagXp / 100);
     const alreadyGranted = grantedLevelsByTag[targetCure.tagId] || 0;
@@ -1323,8 +1451,25 @@ export default function App() {
       welcomeBonusUsed: true,
     });
 
-    safeVibrate(levelsGained > 0 ? 70 : 35);
     const tagObj = getTagObj(targetCure.tagId);
+    if (reachedGoal || levelsGained > 0) {
+      safeVibrate(75);
+      triggerChapinReaction(
+        'roar',
+        reachedGoal
+          ? `Sommet atteint sur « ${targetCure.title} » !`
+          : `Niveau ${newLevel} en ${tagObj.label} ! Jeton boosté prêt.`,
+        2100
+      );
+    } else {
+      safeVibrate(35);
+      triggerChapinReaction(
+        'talk',
+        `J${nextDayNumber} validé. +1 jeton à ${formatPct(dailyChance)} dans la bourse.`,
+        1750
+      );
+    }
+
     if (levelsGained > 0) {
       showToast(
         `Niv. ${newLevel} ! +${baseXp + sparkXp + welcomeXp} XP · +1 jeton boosté à réclamer`,
@@ -1409,6 +1554,7 @@ export default function App() {
     });
     await persistAll({ cures: nextCures });
     setJournalModalState(null);
+    triggerChapinReaction('talk', 'Bien écrit. Les mots laissent une trace.', 1500);
     showToast('Note enregistrée', '#10B981');
   };
 
@@ -1435,6 +1581,29 @@ export default function App() {
     );
   };
 
+  // Report manuel progressif sur un jeton ciblé (~+2,37 %, sans mur ni bouton tout reporter)
+  const handleManualReportToken = async () => {
+    if (drawTokens.length === 0) return;
+    const target =
+      drawTokens.find((t) => t.id === selectedPurseTokenId) || drawTokens[0];
+    if (target.chance >= 100) {
+      triggerChapinReaction('talk', 'Déjà à 100 %. Tire-le au lieu d’attendre.', 1500);
+      return;
+    }
+    const nextChance = Math.min(100, Number((target.chance + 2.37).toFixed(2)));
+    const nextDraw = drawTokens.map((t) =>
+      t.id === target.id ? { ...t, chance: nextChance, isBoosted: true } : t
+    );
+    await persistAll({ drawTokens: nextDraw });
+    safeVibrate(25);
+    triggerChapinReaction(
+      'talk',
+      `Jeton reporté à ${formatPct(nextChance)}. Tu choisis quand tenter.`,
+      1700
+    );
+    showToast(`Report +2,37% → ${formatPct(nextChance)}`, '#F97316');
+  };
+
   // Réclamer les jetons d'XP boostés vers la bourse commune
   const handleClaimBoostedTokens = async () => {
     if (claimableTokens.length === 0) return;
@@ -1444,6 +1613,15 @@ export default function App() {
 
     await persistAll({ drawTokens: nextDraw, claimableTokens: [] });
     safeVibrate(45);
+    triggerChapinReaction(
+      'talk',
+      hasFirstGift
+        ? 'Un jeton à 100 % t’attend. Ne le laisse pas moisir.'
+        : `${count} jeton${count > 1 ? 's' : ''} boosté${
+            count > 1 ? 's' : ''
+          } dans la bourse. À toi de jouer.`,
+      1800
+    );
     showToast(
       hasFirstGift
         ? 'Jeton 100% ajouté à la bourse — tire-le !'
@@ -1457,7 +1635,6 @@ export default function App() {
   // Tirer ×1 ou Tout lancer depuis la bourse commune
   const handleDrawTokens = async (mode) => {
     if (drawTokens.length === 0) return;
-    // Prioriser le jeton cadeau 100% pour garantir un onboarding fluide
     const sorted = [...drawTokens].sort(
       (a, b) => (b.isFirstGift ? 1 : 0) - (a.isFirstGift ? 1 : 0)
     );
@@ -1468,6 +1645,7 @@ export default function App() {
     const nextInv = { ...relicInventory };
     const nextDisc = { ...discoveredRelics };
     let showChapter1After = false;
+    let pulledHighRarity = false;
     const items = [];
 
     toDraw.forEach((tok) => {
@@ -1477,6 +1655,9 @@ export default function App() {
         const relic = pickRelicForToken(tok);
         nextInv[relic.id] = (nextInv[relic.id] || 0) + 1;
         nextDisc[relic.id] = true;
+        if (relic.rarity === 'epique' || relic.rarity === 'legendaire') {
+          pulledHighRarity = true;
+        }
         if (tok.isFirstGift && !unlockedChapters.includes(1)) {
           showChapter1After = true;
         }
@@ -1491,6 +1672,20 @@ export default function App() {
       relicInventory: nextInv,
       discoveredRelics: nextDisc,
     });
+
+    const hitCount = items.filter((i) => i.hit).length;
+    if (pulledHighRarity || hitCount >= 2) {
+      safeVibrate(70);
+      triggerChapinReaction(
+        'roar',
+        `${hitCount} prise${hitCount > 1 ? 's' : ''} ! Le sapin n’en revient pas.`,
+        2100
+      );
+    } else if (hitCount === 1) {
+      triggerChapinReaction('talk', 'Une relique tombe. Garde-la ou troque.', 1700);
+    } else {
+      triggerChapinReaction('talk', 'Vent froid sur ce tirage. Recommence.', 1650);
+    }
 
     setRevealedCount(0);
     setDrawResultsState({ items, showChapter1After });
@@ -1510,7 +1705,6 @@ export default function App() {
     }
   };
 
-  // Abandon fiable sans Alert imbriquée dans une Modal
   const handleConfirmAbandonExecute = async (cure) => {
     const earned = cure.logs.reduce(
       (acc, l) =>
@@ -1525,6 +1719,11 @@ export default function App() {
     setMenuCureId(null);
     setConfirmAbandonMode(false);
     await persistAll({ cures: nextCures, archivedXp: nextArchived });
+    triggerChapinReaction(
+      'talk',
+      `Cure lâchée. ${earned} XP restent gravés dans la pierre.`,
+      1800
+    );
     showToast(
       `Cure retirée · +${earned} XP conservés`,
       getTagObj(cure.tagId).color
@@ -1624,9 +1823,10 @@ export default function App() {
     } catch (e) {}
   };
 
-  // Comptoir de Troc
+  // Comptoir de Troc (1 relique = 1 pt, 2 clics requis sur Légendaire)
   const openBarterForChapter = (chapter) => {
     setBarterSelection({});
+    setArmedLegendaries({});
     setBarterChapter(chapter);
   };
 
@@ -1637,6 +1837,7 @@ export default function App() {
     if (!hasBarterSelection()) {
       setBarterChapter(null);
       setBarterSelection({});
+      setArmedLegendaries({});
       return;
     }
     Alert.alert(
@@ -1650,17 +1851,33 @@ export default function App() {
           onPress: () => {
             setBarterChapter(null);
             setBarterSelection({});
+            setArmedLegendaries({});
           },
         },
       ]
     );
   };
 
-  const toggleBarterRelic = (relicId, delta) => {
-    const owned = relicInventory[relicId] || 0;
-    const current = barterSelection[relicId] || 0;
+  const handleBarterRelicAction = (relic, delta) => {
+    const owned = relicInventory[relic.id] || 0;
+    const current = barterSelection[relic.id] || 0;
+
+    if (delta > 0 && relic.rarity === 'legendaire' && current === 0) {
+      if (!armedLegendaries[relic.id]) {
+        setArmedLegendaries({ ...armedLegendaries, [relic.id]: true });
+        showToast(
+          'Relique Légendaire : clique une 2e fois sur + pour confirmer',
+          '#FACC15'
+        );
+        return;
+      }
+    }
+
     const next = Math.max(0, Math.min(owned, current + delta));
-    setBarterSelection({ ...barterSelection, [relicId]: next });
+    setBarterSelection({ ...barterSelection, [relic.id]: next });
+    if (next === 0 && relic.rarity === 'legendaire') {
+      setArmedLegendaries({ ...armedLegendaries, [relic.id]: false });
+    }
   };
 
   const computeSelectedBarterPoints = () =>
@@ -1676,7 +1893,7 @@ export default function App() {
     if (selectedPts < barterChapter.costPoints) {
       Alert.alert(
         'Offrande insuffisante',
-        `Il faut ${barterChapter.costPoints} point(s) de troc (sélection : ${selectedPts}).`
+        `Il faut ${barterChapter.costPoints} relique(s) (sélection : ${selectedPts}).`
       );
       return;
     }
@@ -1716,10 +1933,81 @@ export default function App() {
 
     setBarterChapter(null);
     setBarterSelection({});
+    setArmedLegendaries({});
     setReadingChapter(unlocked);
+    triggerChapinReaction(
+      justUnlockedUltimate ? 'roar' : 'talk',
+      justUnlockedUltimate
+        ? 'Le Fanal s’embrase ! La Barre Haute est tienne.'
+        : `Troc scellé. Chapitre ${unlocked.number} ouvert.`,
+      1900
+    );
     if (justUnlockedUltimate) {
       setTimeout(() => setUltimatePopupOpen(true), 450);
     }
+  };
+
+  // Outils DEV cachés dans la FAQ
+  const handleDevResetAccount = async () => {
+    const emptyGranted = emptyTagMap();
+    const emptyArch = emptyTagMap();
+    await persistAll({
+      cures: [],
+      archivedXp: emptyArch,
+      grantedLevelsByTag: emptyGranted,
+      relicInventory: {},
+      discoveredRelics: {},
+      unlockedChapters: [],
+      ultimatesUnlocked: [],
+      drawTokens: [],
+      claimableTokens: [],
+      welcomeBonusUsed: false,
+      tutorialSeen: false,
+    });
+    setFaqModalOpen(false);
+    setTutorialOpen(true);
+    triggerChapinReaction('talk', 'Table rase. Nouvelle ascension depuis zéro.', 1700);
+    showToast('Compte réinitialisé à zéro', '#F97316');
+  };
+
+  const handleDevAddTokensAndRelics = async () => {
+    const today = getTodayKey();
+    const extraTokens = [
+      {
+        id: `dev_t1_${Date.now()}`,
+        chance: 17.43,
+        isBoosted: true,
+        isFirstGift: false,
+        sourceTagId: 'esprit',
+        createdAt: today,
+      },
+      {
+        id: `dev_t2_${Date.now()}`,
+        chance: 8.19,
+        isBoosted: false,
+        isFirstGift: false,
+        sourceTagId: 'corps',
+        createdAt: today,
+      },
+    ];
+    const nextInv = { ...relicInventory };
+    const nextDisc = { ...discoveredRelics };
+    const sampleIds = [
+      'corps_ulysse',
+      'esprit_saknussemm',
+      'maitrise_ariane',
+      'courage_damocles',
+    ];
+    sampleIds.forEach((id) => {
+      nextInv[id] = (nextInv[id] || 0) + 1;
+      nextDisc[id] = true;
+    });
+    await persistAll({
+      drawTokens: [...drawTokens, ...extraTokens],
+      relicInventory: nextInv,
+      discoveredRelics: nextDisc,
+    });
+    showToast('+2 jetons & reliques test ajoutés', '#10B981');
   };
 
   // Rappel modal avec brouillon
@@ -1765,6 +2053,9 @@ export default function App() {
     totalOwnedNonUltCount +
     (ultimatesUnlocked.includes(ULTIMATE_RELIC_S1.id) ? 1 : 0);
 
+  const activePurseToken =
+    drawTokens.find((t) => t.id === selectedPurseTokenId) || drawTokens[0];
+
   const purseAvgLabel = () => {
     if (drawTokens.length === 0) return '';
     if (drawTokens.length === 1 && drawTokens[0].isFirstGift) return '100%';
@@ -1778,6 +2069,123 @@ export default function App() {
     if (targetDays <= 60) return { size: 8, gap: 3, radius: 2 };
     if (targetDays <= 120) return { size: 7, gap: 2.5, radius: 2 };
     return { size: 6, gap: 2, radius: 1.5 };
+  };
+
+  const renderChapinCockpitHeader = () => {
+    const imgSource = CHAPIN_ASSETS[chapinMood] || CHAPIN_ASSETS.idle;
+    const moodBadge =
+      chapinMood === 'roar'
+        ? 'RUGIT'
+        : chapinMood === 'talk'
+        ? 'PARLE'
+        : chapinMood === 'peace'
+        ? 'PAISIBLE'
+        : 'VEILLE';
+
+    return (
+      <View style={styles.chapinHeaderCard}>
+        <View style={styles.chapinPortraitWrap}>
+          {imgSource ? (
+            <Image
+              source={imgSource}
+              style={styles.chapinPortraitImg}
+              resizeMode="cover"
+            />
+          ) : (
+            <View style={styles.chapinFallbackBox}>
+              <Text style={styles.chapinFallbackTree}>🌲</Text>
+              <Text style={styles.chapinFallbackCat}>🐱</Text>
+              <Text style={styles.chapinFallbackTag}>CHAPIN · {moodBadge}</Text>
+            </View>
+          )}
+          <View style={styles.chapinBottomFade} pointerEvents="none" />
+        </View>
+
+        <View style={styles.chapinRightCol}>
+          <View style={styles.chapinMetaTop}>
+            <Text style={styles.chapinNameTag}>LE CHAPIN</Text>
+            <Text style={styles.chapinMoodPill}>{moodBadge}</Text>
+          </View>
+
+          <Text style={styles.chapinSpeech} numberOfLines={2}>
+            {chapinLine}
+          </Text>
+
+          <View style={styles.chapinPurseBox}>
+            <View style={styles.chapinPurseHeader}>
+              <Text style={styles.chapinPurseCount}>
+                {drawTokens.length > 0
+                  ? `🪙 ${drawTokens.length} · ${purseAvgLabel()}`
+                  : '🪙 0 jeton'}
+              </Text>
+              {activePurseToken && (
+                <Text style={styles.chapinActiveChance}>
+                  {formatPct(activePurseToken.chance)}
+                </Text>
+              )}
+            </View>
+
+            {drawTokens.length > 1 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginBottom: 6 }}
+              >
+                <View style={{ flexDirection: 'row', gap: 4 }}>
+                  {drawTokens.map((tok, i) => {
+                    const isSel = activePurseToken?.id === tok.id;
+                    return (
+                      <TouchableOpacity
+                        key={tok.id}
+                        style={[
+                          styles.tokenChip,
+                          isSel && styles.tokenChipActive,
+                        ]}
+                        onPress={() => setSelectedPurseTokenId(tok.id)}
+                      >
+                        <Text
+                          style={[
+                            styles.tokenChipText,
+                            isSel && { color: '#0B0D11', fontWeight: '900' },
+                          ]}
+                        >
+                          #{i + 1} {formatPct(tok.chance)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+            )}
+
+            <View style={styles.chapinActionRow}>
+              <TouchableOpacity
+                style={[
+                  styles.reportBtn,
+                  (!activePurseToken || activePurseToken.chance >= 100) &&
+                    styles.btnDisabled,
+                ]}
+                disabled={!activePurseToken || activePurseToken.chance >= 100}
+                onPress={handleManualReportToken}
+              >
+                <Text style={styles.reportBtnText}>Reporter (+2,37%)</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.chapinDrawBtn,
+                  drawTokens.length === 0 && styles.btnDisabled,
+                ]}
+                disabled={drawTokens.length === 0}
+                onPress={() => handleDrawTokens('one')}
+              >
+                <Text style={styles.chapinDrawBtnText}>Tirer ×1</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </View>
+    );
   };
 
   const renderCureCard = (cure, isCompletedView = false) => {
@@ -1835,7 +2243,6 @@ export default function App() {
           )}
         </View>
 
-        {/* Grille de petits carrés uniquement (pas de barre en doublon, pas de +70) */}
         <View style={[styles.miniGrid, { gap: dims.gap }]}>
           {Array.from({ length: cure.targetDays }, (_, i) => {
             const filled = i < doneCount;
@@ -2004,7 +2411,6 @@ export default function App() {
     );
   };
 
-  // Données résolues pour les modales partagées
   const menuCure = cures.find((c) => c.id === menuCureId);
   const bilanCure = cures.find((c) => c.id === bilanCureId);
   const numericCure = cures.find((c) => c.id === numericModalCureId);
@@ -2023,9 +2429,6 @@ export default function App() {
   const selectedPts = computeSelectedBarterPoints();
 
   const renderScreenContent = () => {
-    // ========================
-    // ÉCRAN : NOUVELLE CURE
-    // ========================
     if (screen === 'create') {
       const selectedFormTag = getTagObj(formTagId);
       return (
@@ -2219,9 +2622,6 @@ export default function App() {
       );
     }
 
-    // ========================
-    // ÉCRAN : PAGE D'UN TAG
-    // ========================
     if (screen === 'tag') {
       const tag = getTagObj(selectedTagId);
       const totalXp = tagXpMap[tag.id] || 0;
@@ -2307,9 +2707,6 @@ export default function App() {
       );
     }
 
-    // ============================================
-    // ÉCRAN : GALERIE DES RELIQUES & CHRONIQUES
-    // ============================================
     if (screen === 'relics') {
       const hasUltimateS1 = ultimatesUnlocked.includes(ULTIMATE_RELIC_S1.id);
       const discoveredOnAll = RELICS_CATALOG.filter(
@@ -2345,7 +2742,6 @@ export default function App() {
 
           {renderPurseBanner()}
 
-          {/* Onglets Galerie / Chroniques sans compteurs spoilers */}
           <View style={styles.modeSwitchRow}>
             <TouchableOpacity
               style={[
@@ -2537,8 +2933,8 @@ export default function App() {
                   Les Chroniques de la Barre Haute
                 </Text>
                 <Text style={styles.loreIntroSub}>
-                  Troque tes reliques (Commune = 1 pt, Rare = 2 pts, Épique = 4
-                  pts) pour révéler la suite — ou conserve-les en vitrine.
+                  Troque tes reliques (1 relique = 1 pt, 3 pts par chapitre)
+                  pour révéler la suite — ou conserve-les en vitrine.
                 </Text>
               </View>
 
@@ -2645,12 +3041,17 @@ export default function App() {
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.iconMenuPill}
-              onPress={() => setFaqModalOpen(true)}
+              onPress={() => {
+                setFaqTapCount(0);
+                setFaqModalOpen(true);
+              }}
             >
               <Text style={styles.reminderPillText}>☰</Text>
             </TouchableOpacity>
           </View>
         </View>
+
+        {renderChapinCockpitHeader()}
 
         {/* Carte Personnage (5 colonnes, Niv. 0 de départ) */}
         <View style={styles.charCard}>
@@ -2732,7 +3133,12 @@ export default function App() {
 
   if (!hydrated) {
     return (
-      <View style={[styles.root, { justifyContent: 'center', alignItems: 'center' }]}>
+      <View
+        style={[
+          styles.root,
+          { justifyContent: 'center', alignItems: 'center' },
+        ]}
+      >
         <StatusBar barStyle="light-content" backgroundColor="#0F1115" />
         <Text style={styles.brand}>BARRE HAUTE</Text>
       </View>
@@ -2745,7 +3151,6 @@ export default function App() {
 
       {renderScreenContent()}
 
-      {/* TOAST ANIMÉ GLOBAL */}
       {toast && (
         <Animated.View
           pointerEvents="none"
@@ -2762,7 +3167,7 @@ export default function App() {
         </Animated.View>
       )}
 
-      {/* MINI-TUTO PREMIÈRE OUVERTURE (2 lignes max) */}
+      {/* MINI-TUTO PREMIÈRE OUVERTURE */}
       <Modal
         visible={tutorialOpen}
         transparent
@@ -2784,7 +3189,7 @@ export default function App() {
             <Text style={styles.brand}>BIENVENUE</Text>
             <Text style={styles.tutorialText}>
               Crée une cure et valide-la chaque jour pour gagner de l'XP et des
-              jetons de reliques.{'\n'}Retrouve les règles dans le menu ☰.
+              jetons.{'\n'}Le Chapin veille sur ta bourse et tes reports.
             </Text>
             <TouchableOpacity
               style={styles.primaryBtn}
@@ -2794,15 +3199,13 @@ export default function App() {
                 if (activeCures.length === 0) setScreen('create');
               }}
             >
-              <Text style={styles.primaryBtnText}>
-                Créer ma première cure
-              </Text>
+              <Text style={styles.primaryBtnText}>Créer ma première cure</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
 
-      {/* MENU / FAQ */}
+      {/* MENU / FAQ + OUTILS DEV CACHÉS */}
       <Modal
         visible={faqModalOpen}
         transparent
@@ -2815,8 +3218,21 @@ export default function App() {
             onPress={() => setFaqModalOpen(false)}
           />
           <View style={[styles.modalBox, { maxHeight: '85%' }]}>
-            <Text style={styles.brand}>BARRE HAUTE</Text>
-            <Text style={styles.modalTitle}>FAQ</Text>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => {
+                const next = faqTapCount + 1;
+                setFaqTapCount(next);
+                if (next >= 5 && !devModeUnlocked) {
+                  setDevModeUnlocked(true);
+                  showToast('DEV_MODE activé', '#F97316');
+                }
+              }}
+            >
+              <Text style={styles.brand}>BARRE HAUTE</Text>
+              <Text style={styles.modalTitle}>FAQ</Text>
+            </TouchableOpacity>
+
             <ScrollView style={{ marginVertical: 8 }}>
               {FAQ_ITEMS.map((item, idx) => (
                 <View key={idx} style={styles.faqItem}>
@@ -2824,7 +3240,30 @@ export default function App() {
                   <Text style={styles.faqA}>{item.a}</Text>
                 </View>
               ))}
+
+              {devModeUnlocked && (
+                <View style={styles.devBox}>
+                  <Text style={styles.devTitle}>DEV_MODE — Outils de test</Text>
+                  <TouchableOpacity
+                    style={styles.devActionBtn}
+                    onPress={handleDevAddTokensAndRelics}
+                  >
+                    <Text style={styles.devActionText}>
+                      + Ajouter jetons & reliques test
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.devActionBtn, styles.devDangerBtn]}
+                    onPress={handleDevResetAccount}
+                  >
+                    <Text style={[styles.devActionText, { color: '#FCA5A5' }]}>
+                      Réinitialiser compte vierge
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </ScrollView>
+
             <TouchableOpacity
               style={styles.secondaryBtnFull}
               onPress={() => setFaqModalOpen(false)}
@@ -2889,7 +3328,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* MICRO-JOURNAL (optionnel après validation) */}
+      {/* MICRO-JOURNAL */}
       <Modal
         visible={!!journalCure && !!journalLog}
         transparent
@@ -2930,7 +3369,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* MENU CACHÉ (•••) — fonctionne depuis Home ET depuis Tag */}
+      {/* MENU CACHÉ (•••) */}
       <Modal
         visible={!!menuCure}
         transparent
@@ -2991,7 +3430,8 @@ export default function App() {
               <View>
                 <Text style={styles.modalSub}>
                   Cette cure sera retirée. Son XP restera dans « Souvenir
-                  d'efforts passés » sur {menuCure ? getTagObj(menuCure.tagId).label : ''}.
+                  d'efforts passés » sur{' '}
+                  {menuCure ? getTagObj(menuCure.tagId).label : ''}.
                 </Text>
 
                 <TouchableOpacity
@@ -3142,9 +3582,7 @@ export default function App() {
                         style={styles.smallActionBtn}
                         onPress={() => handleShareJournalText(bilanCure)}
                       >
-                        <Text style={styles.smallActionText}>
-                          📤 Partager
-                        </Text>
+                        <Text style={styles.smallActionText}>📤 Partager</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={styles.smallActionBtn}
@@ -3265,7 +3703,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* POPUP DIRECTE CHAPITRE I (ONBOARDING OPTION 2) */}
+      {/* POPUP DIRECTE CHAPITRE I */}
       <Modal
         visible={chapter1PopupOpen}
         transparent
@@ -3413,33 +3851,64 @@ export default function App() {
                   const owned = relicInventory[r.id] || 0;
                   const chosen = barterSelection[r.id] || 0;
                   const rar = RARITY_META[r.rarity];
+                  const isLegend = r.rarity === 'legendaire';
+                  const isArmed = !!armedLegendaries[r.id];
+                  const shouldShimmer =
+                    chosen > 0 &&
+                    (r.rarity === 'rare' || r.rarity === 'epique');
+
                   return (
-                    <View key={r.id} style={styles.barterRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.barterRelicName}>
-                          {r.icon} {r.name}
-                        </Text>
-                        <Text style={styles.barterRelicMeta}>
-                          <Text style={{ color: rar.color }}>{rar.label}</Text> •{' '}
-                          {rar.barterValue} pt(s) • Stock : {owned}
-                        </Text>
+                    <ShimmerBarterRow key={r.id} shouldShimmer={shouldShimmer}>
+                      <View
+                        style={[
+                          styles.barterRow,
+                          chosen > 0 && {
+                            borderColor: rar.color,
+                            backgroundColor: '#161B26',
+                          },
+                        ]}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.barterRelicName}>
+                            {r.icon} {r.name}
+                          </Text>
+                          <Text style={styles.barterRelicMeta}>
+                            <Text style={{ color: rar.color }}>
+                              {rar.label}
+                            </Text>{' '}
+                            • {rar.barterValue} pt • Stock : {owned}
+                            {isLegend && chosen === 0
+                              ? isArmed
+                                ? ' · 2e clic prêt'
+                                : ' · 2 clics'
+                              : ''}
+                          </Text>
+                        </View>
+                        <View style={styles.barterControls}>
+                          <TouchableOpacity
+                            style={styles.barterStepBtn}
+                            onPress={() => handleBarterRelicAction(r, -1)}
+                          >
+                            <Text style={styles.stepText}>-</Text>
+                          </TouchableOpacity>
+                          <Text style={styles.barterQtyText}>{chosen}</Text>
+                          <TouchableOpacity
+                            style={[
+                              styles.barterStepBtn,
+                              isLegend &&
+                                isArmed &&
+                                chosen === 0 && {
+                                  borderWidth: 1,
+                                  borderColor: '#FACC15',
+                                },
+                            ]}
+                            onPress={() => handleBarterRelicAction(r, 1)}
+                          >
+                            <Text style={styles.stepText}>+</Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
-                      <View style={styles.barterControls}>
-                        <TouchableOpacity
-                          style={styles.barterStepBtn}
-                          onPress={() => toggleBarterRelic(r.id, -1)}
-                        >
-                          <Text style={styles.stepText}>-</Text>
-                        </TouchableOpacity>
-                        <Text style={styles.barterQtyText}>{chosen}</Text>
-                        <TouchableOpacity
-                          style={styles.barterStepBtn}
-                          onPress={() => toggleBarterRelic(r.id, 1)}
-                        >
-                          <Text style={styles.stepText}>+</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
+                    </ShimmerBarterRow>
                   );
                 })
               )}
@@ -3488,7 +3957,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* RAPPEL QUOTIDIEN UNIQUE (avec brouillon et confirmation d'abandon) */}
+      {/* RAPPEL QUOTIDIEN UNIQUE */}
       <Modal
         visible={reminderModalOpen}
         transparent
@@ -3647,7 +4116,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 14,
+    marginBottom: 12,
     gap: 6,
   },
   topRightPills: {
@@ -3694,6 +4163,163 @@ const styles = StyleSheet.create({
     color: '#E5E7EB',
     fontSize: 11,
     fontWeight: '700',
+  },
+  chapinHeaderCard: {
+    flexDirection: 'row',
+    backgroundColor: '#151820',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#272D3B',
+    overflow: 'hidden',
+    marginBottom: 12,
+    minHeight: 158,
+  },
+  chapinPortraitWrap: {
+    width: 124,
+    aspectRatio: 4 / 5,
+    backgroundColor: '#11151C',
+    position: 'relative',
+  },
+  chapinPortraitImg: {
+    width: '100%',
+    height: '100%',
+  },
+  chapinFallbackBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#131A22',
+    padding: 6,
+  },
+  chapinFallbackTree: {
+    fontSize: 22,
+    marginBottom: -4,
+  },
+  chapinFallbackCat: {
+    fontSize: 28,
+  },
+  chapinFallbackTag: {
+    color: '#FDBA74',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  chapinBottomFade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 28,
+    backgroundColor: 'rgba(15, 17, 21, 0.72)',
+  },
+  chapinRightCol: {
+    flex: 1,
+    padding: 10,
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  chapinMetaTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  chapinNameTag: {
+    color: '#F97316',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  chapinMoodPill: {
+    color: '#9CA3AF',
+    backgroundColor: '#0F1115',
+    borderWidth: 1,
+    borderColor: '#262B36',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  chapinSpeech: {
+    color: '#F3F4F6',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+  },
+  chapinPurseBox: {
+    backgroundColor: '#0F1115',
+    borderWidth: 1,
+    borderColor: '#242936',
+    borderRadius: 10,
+    padding: 7,
+  },
+  chapinPurseHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 5,
+  },
+  chapinPurseCount: {
+    color: '#E5E7EB',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  chapinActiveChance: {
+    color: '#FDBA74',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  tokenChip: {
+    backgroundColor: '#181C26',
+    borderWidth: 1,
+    borderColor: '#2C3344',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  tokenChipActive: {
+    backgroundColor: '#F97316',
+    borderColor: '#F97316',
+  },
+  tokenChipText: {
+    color: '#D1D5DB',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  chapinActionRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  reportBtn: {
+    flex: 1.3,
+    backgroundColor: '#251912',
+    borderWidth: 1,
+    borderColor: '#F97316',
+    paddingVertical: 6,
+    borderRadius: 7,
+    alignItems: 'center',
+  },
+  reportBtnText: {
+    color: '#FDBA74',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  chapinDrawBtn: {
+    flex: 1,
+    backgroundColor: '#3B2F63',
+    paddingVertical: 6,
+    borderRadius: 7,
+    alignItems: 'center',
+  },
+  chapinDrawBtnText: {
+    color: '#F3E8FF',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  btnDisabled: {
+    opacity: 0.4,
   },
   charCard: {
     backgroundColor: '#161920',
@@ -4489,6 +5115,39 @@ const styles = StyleSheet.create({
     color: '#D1D5DB',
     fontSize: 13,
     lineHeight: 19,
+  },
+  devBox: {
+    backgroundColor: '#1F1612',
+    borderWidth: 1,
+    borderColor: '#F97316',
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 6,
+    marginBottom: 10,
+    gap: 8,
+  },
+  devTitle: {
+    color: '#FDBA74',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  devActionBtn: {
+    backgroundColor: '#0F1115',
+    borderWidth: 1,
+    borderColor: '#374151',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+  },
+  devDangerBtn: {
+    borderColor: '#991B1B',
+    backgroundColor: '#3B0A0A',
+  },
+  devActionText: {
+    color: '#F9FAFB',
+    fontSize: 12,
+    fontWeight: '800',
   },
   tutorialText: {
     color: '#E5E7EB',
