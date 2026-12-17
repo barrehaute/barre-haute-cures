@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   TextInput,
   TouchableOpacity,
+  Pressable,
   ScrollView,
   Modal,
   Alert,
@@ -12,10 +13,14 @@ import {
   StatusBar,
   Linking,
   Share,
+  Animated,
+  Vibration,
+  BackHandler,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
+const STORAGE_KEY_V4 = '@barre_haute_v4';
 const STORAGE_KEY_V3 = '@barre_haute_v3';
 const STORAGE_KEY_V2 = '@barre_haute_v2';
 const MAX_ACTIVE_CURES = 5;
@@ -27,7 +32,8 @@ const TAGS = [
     icon: '💪',
     color: '#EAB308',
     bgTint: '#29220F',
-    description: 'Force, endurance, sommeil et vitalité physique au quotidien.',
+    description:
+      'Marche, sommeil, mobilité, force, endurance : les gestes qui entretiennent la vitalité et forgent un corps solide.',
   },
   {
     id: 'esprit',
@@ -35,7 +41,8 @@ const TAGS = [
     icon: '🧠',
     color: '#38BDF8',
     bgTint: '#0F2330',
-    description: 'Langues, lecture, mémoire et clarté intellectuelle.',
+    description:
+      'Lecture, langues, apprentissage, connaissance, spiritualité : les rituels qui forgent la clarté intellectuelle et élèvent la pensée.',
   },
   {
     id: 'maitrise',
@@ -43,7 +50,8 @@ const TAGS = [
     icon: '⚡',
     color: '#A855F7',
     bgTint: '#221333',
-    description: 'Projets, code, écriture et compétences concrètes.',
+    description:
+      'Écriture, création, compétences concrètes, construction, projets : enrichir sa boîte à outils et bâtir des choses durables.',
   },
   {
     id: 'social',
@@ -51,7 +59,8 @@ const TAGS = [
     icon: '💬',
     color: '#10B981',
     bgTint: '#0E2920',
-    description: 'Écoute, prise de parole, relations et présence aux autres.',
+    description:
+      'Écoute, échanges, prise de parole, amitié, présence : les attentions qui nourrissent le lien et font vivre la parole juste.',
   },
   {
     id: 'courage',
@@ -87,8 +96,25 @@ const RARITY_META = {
     label: 'Légendaire',
     color: '#FACC15',
     bg: '#2E250B',
-    barterValue: 0, // Protégée : non consommable au troc
+    barterValue: 0,
   },
+  ultime: {
+    label: 'Ultime',
+    color: '#F97316',
+    bg: '#2A150A',
+    barterValue: 0,
+  },
+};
+
+const ULTIMATE_RELIC_S1 = {
+  id: 'ultime_barre_haute',
+  name: 'La Barre Haute',
+  source: 'Saison I — Le Veilleur des Cinq Terrasses',
+  tagId: 'ultime',
+  rarity: 'ultime',
+  icon: '🔥',
+  description:
+    'Allumée au sommet des Cinq Terrasses par ceux qui ont réuni tous les chapitres de la Saison I. Conservée à vie.',
 };
 
 // Catalogue Saison 1 : 25 Reliques Littéraires (5 par attribut)
@@ -152,8 +178,7 @@ const RELICS_CATALOG = [
     source: 'À la recherche du temps perdu — Proust',
     tagId: 'esprit',
     rarity: 'commune',
-    icon: 'shell',
-    emojiIcon: '🐚',
+    icon: '🐚',
     description:
       'Un simple biscuit trempé dans le thé capable de réveiller tout un monde enfoui dans la mémoire.',
   },
@@ -355,7 +380,7 @@ const RELICS_CATALOG = [
   },
 ];
 
-// Les 10 Chapitres de Lore déblocables par le Troc de Reliques
+// Les 10 Chapitres de la Saison I (Chapitre I offert au premier tirage, suite à partir de 3 pts)
 const LORE_CHAPTERS = [
   {
     number: 1,
@@ -370,7 +395,7 @@ Un soir d'automne, en déplaçant un coffre de cèdre au fond de la réserve, il
   {
     number: 2,
     title: 'Chapitre II — Le Pacte du Souffle (Corps)',
-    costPoints: 1,
+    costPoints: 3,
     text: `Kael quitta la vallée avant l'aube, sans autre bagage qu'une gourde d'eau froide et une paire de sandales usées. Dès les premiers lacets du sentier, ses jambes brûlèrent : des années d'immobilité pesaient sur chacune de ses foulées.
 
 Sur la Première Terrasse l'attendait une vieille passeuse de pierre qui taillait des marches à même le granit. « Les gens d'en bas croient que le corps est un simple véhicule pour transporter leur tête », dit-elle sans lever les yeux. « Quand le véhicule rouille, l'esprit s'endort avec lui. »
@@ -380,7 +405,7 @@ Elle ne lui demanda pas de gravir la montagne en un jour. Elle traça sept trait
   {
     number: 3,
     title: "Chapitre III — L'Atelier des Miroirs Brisés (Esprit)",
-    costPoints: 2,
+    costPoints: 3,
     text: `La Deuxième Terrasse abritait une bibliothèque circulaire ouverte aux quatre vents. Des milliers de feuillets tourbillonnaient sous la coupole, se collant aux murs comme des papillons de papier.
 
 Au centre, un vieil astronome jetait méthodiquement des liasses entières dans un brasero. Kael voulut l'arrêter : « Vous brûlez du savoir ! »
@@ -390,7 +415,7 @@ L'astronome lui tendit une loupe de laiton. « Je brûle le bruit, jeune archivi
   {
     number: 4,
     title: 'Chapitre IV — La Forge sans Étincelles (Maîtrise)',
-    costPoints: 2,
+    costPoints: 4,
     text: `Sur la Troisième Terrasse, le vent sentait l'huile chaude et le bois fraîchement raboté. Kael s'attendait à y voir des machines prodigieuses ; il n'y trouva qu'un établi nu et un artisan qui ajustait une cheville de chêne pour la trentième fois.
 
 « Pourquoi ne pas laisser un automate couper cette pièce ? » demanda Kael. « Il le ferait en trois secondes. »
@@ -400,7 +425,7 @@ L'artisan passa le pouce sur le fil de son rabot. « Parce que celui qui ne comp
   {
     number: 5,
     title: 'Chapitre V — Le Pont des Voix Étouffées (Social)',
-    costPoints: 3,
+    costPoints: 4,
     text: `Entre la troisième et la quatrième terrasse s'ouvrait une faille étroite mais vertigineuse, traversée par un pont de cordes qui tanguait au moindre souffle. Au milieu du tablier, un voyageur immobile bloquait le passage, les mains crispées sur les filins, incapable d'avancer ni de reculer.
 
 Kael voulut d'abord le presser pour ne pas perdre son rythme. Puis il se souvint du Radeau des anciens récits : on ne traverse pas les eaux rapides en poussant son compagnon par-dessus bord.
@@ -410,7 +435,7 @@ Il s'assit sur les planches, à hauteur du voyageur, et parla d'une voix calme j
   {
     number: 6,
     title: 'Chapitre VI — La Nuit du Vent Noir',
-    costPoints: 3,
+    costPoints: 5,
     text: `À mi-chemin des crêtes, un vent noir descendit des sommets et souffla toutes les lanternes du campement. La fatigue accumulée des jours précédents rattrapa Kael d'un seul coup. Ses mains étaient gercées, ses notes humides, et le sommet demeurait invisible derrière un mur de nuages.
 
 Une voix familière murmura en lui : « Tu as déjà vu plus que tous les habitants de la vallée. Redescends maintenant, personne ne te le reprochera. »
@@ -420,7 +445,7 @@ Kael sortit son carnet de pierre et passa ses doigts sur les entailles déjà gr
   {
     number: 7,
     title: 'Chapitre VII — La Leçon de la Main Ouverte (Courage)',
-    costPoints: 4,
+    costPoints: 5,
     text: `Devant la Cinquième Terrasse se dressait une porte de bronze gardée par un colosse couvert de cicatrices. Kael serra les poings, prêt à défendre sa place par la ruse ou la lutte.
 
 Le gardien abaissa pourtant sa lance et désigna un pèlerin blessé, grelottant contre le rocher, à qui il manquait une gourde et un manteau pour survivre au gel. « Beaucoup arrivent jusqu'ici avec des muscles durs et un esprit vif », gronda le colosse. « Mais la plupart passent devant ce banc sans s'arrêter, pressés d'atteindre le sommet les premiers. »
@@ -430,7 +455,7 @@ Kael comprit alors le sens de la cinquième entaille : le courage n'est pas la d
   {
     number: 8,
     title: 'Chapitre VIII — Le Registre des Jours Acquis',
-    costPoints: 4,
+    costPoints: 6,
     text: `Derrière la porte de bronze s'étendait la Salle des Jours Acquis : une galerie silencieuse où chaque marche gravie par un voyageur au fil des siècles demeurait incrustée d'un éclat d'or pâle.
 
 Kael chercha les traces des chutes et des jours de repos. Il n'y avait aucune rature, aucun trou béant. Seulement des lignes continues, parfois serrées, parfois espacées, mais toutes orientées vers le haut.
@@ -440,7 +465,7 @@ Kael chercha les traces des chutes et des jours de repos. Il n'y avait aucune ra
   {
     number: 9,
     title: "Chapitre IX — L'Allumage du Fanal",
-    costPoints: 5,
+    costPoints: 6,
     text: `Au sommet de la tour de granit, la vasque du Fanal de la Barre Haute était remplie d'huile froide. Kael actionna le levier central de toutes ses forces, mais les miroirs demeurèrent figés.
 
 En observant le mécanisme, il vit cinq contrepoids distincts : un balancier de pierre pour le Corps, un prisme de cristal pour l'Esprit, un engrenage de cuivre pour la Maîtrise, un tuyau d'orgue pour le Social et une flamme veilleuse pour le Courage. Tant qu'un seul restait négligé, l'axe refusait de tourner.
@@ -450,7 +475,7 @@ Kael accorda patience, méthode et souffle pour équilibrer les cinq bras du mé
   {
     number: 10,
     title: 'Chapitre X — Ceux qui Montent à leur Tour',
-    costPoints: 6,
+    costPoints: 7,
     text: `Du haut de la terrasse sommitale, Kael regarda le faisceau doré du Fanal percer la mer de nuages qui recouvrait la Vallée des Pas Tièdes.
 
 Pendant longtemps, rien ne bougea en contrebas. Puis une première porte s'ouvrit dans le brouillard, puis une deuxième, puis dix autres. Des habitants sortaient sur le seuil de leurs maisons, levaient les yeux vers la crête et commençaient à gravir les premières marches du sentier.
@@ -469,6 +494,37 @@ const JOURNAL_PROMPTS = [
   'Quelle règle simple vas-tu garder pour demain ?',
 ];
 
+const FAQ_ITEMS = [
+  {
+    q: 'Que se passe-t-il si je manque un jour ?',
+    a: "Zéro punition ni remise à zéro sur tes cures. Seul compte le nombre de jours réellement validés. Si tu abandonnes une cure, l'XP accumulée reste dans l'attribut sous « Souvenir d'efforts passés ».",
+  },
+  {
+    q: 'Comment fonctionnent les jetons de tirage ?',
+    a: "Chaque validation quotidienne ajoute un jeton dans ta bourse commune. Son taux de réussite dépend du bonus d'XP de ton clic. Tu peux cocher tes cures en un tap, puis lancer tes tirages quand tu veux (×1 ou Tout lancer).",
+  },
+  {
+    q: "À quoi sert l'expérience (XP) ?",
+    a: "Tous les 100 XP sur un attribut, tu montes d'un niveau et gagnes un jeton d'XP boosté à réclamer (taux supérieur et rareté Rare minimum si ça tombe).",
+  },
+  {
+    q: 'Quelles récompenses en fin de cure ?',
+    a: 'Aller au bout d’une cure d’au moins 7 jours garantit une relique : 7–13j (Commune), 14–29j (Rare/Épique), 30–59j (Épique/Légendaire), 60j+ (Légendaire).',
+  },
+  {
+    q: 'Que faire de mes reliques ?',
+    a: 'Tu peux les exposer dans ta galerie ou troquer les reliques Communes, Rares et Épiques pour débloquer les Chroniques. Les reliques Légendaires et Ultimes restent protégées à vie.',
+  },
+  {
+    q: 'Pourquoi un plafond de 5 cures actives ?',
+    a: 'Pour rester concentré sans te disperser. Termine ou abandonne une cure en cours pour en lancer une nouvelle.',
+  },
+  {
+    q: 'Comment sauvegarder mes notes ?',
+    a: "Ouvre le menu ••• sur une cure (ou la Carte Bilan) pour t'envoyer le log complet par email — possible en cours de route, à la fin, ou juste avant un abandon.",
+  },
+];
+
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
@@ -481,110 +537,170 @@ Notifications.setNotificationHandler({
 
 const getTodayKey = () => {
   const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(now.getDate()).padStart(2, '0')}`;
 };
 
 const getYesterdayKey = () => {
   const d = new Date();
   d.setDate(d.getDate() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-    d.getDate()
-  ).padStart(2, '0')}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
 const shiftDateKey = (dateStr, deltaDays) => {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d + deltaDays);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
-    dt.getDate()
-  ).padStart(2, '0')}`;
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(dt.getDate()).padStart(2, '0')}`;
 };
 
-// Courbe de probabilité progressive visible AVANT le clic
-const getCureDropInfo = (cure) => {
-  const nextCount = cure.logs.length + 1;
-  const isFinalDay = nextCount >= cure.targetDays;
-
-  if (isFinalDay && cure.targetDays >= 7) {
-    let guaranteedLabel = 'Commune';
-    if (cure.targetDays >= 60) guaranteedLabel = 'Légendaire';
-    else if (cure.targetDays >= 30) guaranteedLabel = 'Épique / Légendaire';
-    else if (cure.targetDays >= 14) guaranteedLabel = 'Rare / Épique';
-
-    return {
-      chance: 100,
-      isGuaranteedFinal: true,
-      label: `🏆 Relique ${guaranteedLabel} 100 % garantie !`,
-    };
-  }
-
-  const dryStreak = cure.daysSinceLastDrop || 0;
-  const table = [0, 5, 12, 22, 35, 50, 70];
-  const chance = dryStreak >= table.length ? 70 : table[dryStreak];
-
-  return {
-    chance,
-    isGuaranteedFinal: false,
-    label:
-      chance === 0
-        ? '🎲 Chance de relique : 0 % (Mise en route)'
-        : `🎲 Chance de relique : ${chance} %`,
-  };
-};
-
-const pickRelicForCure = (cure, isGuaranteedFinal) => {
-  let rarity = 'commune';
-  const r = Math.random() * 100;
-
-  if (isGuaranteedFinal) {
-    if (cure.targetDays >= 60) {
-      rarity = 'legendaire';
-    } else if (cure.targetDays >= 30) {
-      rarity = r < 15 ? 'legendaire' : 'epique';
-    } else if (cure.targetDays >= 14) {
-      rarity = r < 15 ? 'epique' : 'rare';
+const computeMaxStreak = (logs) => {
+  if (!logs || logs.length === 0) return 0;
+  const dates = Array.from(new Set(logs.map((l) => l.date))).sort();
+  let maxRun = 1;
+  let curRun = 1;
+  for (let i = 1; i < dates.length; i += 1) {
+    if (shiftDateKey(dates[i - 1], 1) === dates[i]) {
+      curRun += 1;
+      if (curRun > maxRun) maxRun = curRun;
     } else {
-      rarity = 'commune';
+      curRun = 1;
     }
-  } else {
-    // Drop quotidien (jamais de Légendaire par hasard)
-    if (r < 5) rarity = 'epique';
-    else if (r < 25) rarity = 'rare';
-    else rarity = 'commune';
   }
+  return maxRun;
+};
 
-  // 70 % de chance de tirer une relique de l'attribut de la cure, 30 % tous attributs
+const formatPct = (val) => {
+  if (val >= 100) return '100%';
+  return `${Number(val).toFixed(2).replace('.', ',')} %`;
+};
+
+const makeDailyTokenChance = (bonusXp, multiplier) => {
+  const raw = 4.37 + bonusXp * 0.13 + (multiplier - 1) * 0.83;
+  let val = Number(raw.toFixed(2));
+  if (Math.round(val * 100) % 50 === 0) val = Number((val + 0.03).toFixed(2));
+  return Math.min(25, val);
+};
+
+const makeBoostedTokenChance = () => {
+  const raw = 14.37 + Math.random() * 4.28;
+  let val = Number(raw.toFixed(2));
+  if (Math.round(val * 100) % 50 === 0) val = Number((val + 0.07).toFixed(2));
+  return val;
+};
+
+const getGuaranteedFinalRarity = (targetDays) => {
+  const r = Math.random() * 100;
+  if (targetDays >= 60) return 'legendaire';
+  if (targetDays >= 30) return r < 15 ? 'legendaire' : 'epique';
+  if (targetDays >= 14) return r < 15 ? 'epique' : 'rare';
+  return 'commune';
+};
+
+const pickRelicByRarity = (rarity, preferTagId) => {
   const sameTagPool = RELICS_CATALOG.filter(
-    (item) => item.rarity === rarity && item.tagId === cure.tagId
+    (item) => item.rarity === rarity && item.tagId === preferTagId
   );
   const fullPool = RELICS_CATALOG.filter((item) => item.rarity === rarity);
   const pool =
     sameTagPool.length > 0 && Math.random() < 0.7 ? sameTagPool : fullPool;
-
-  const chosen = pool[Math.floor(Math.random() * pool.length)] || RELICS_CATALOG[0];
-  return chosen;
+  return pool[Math.floor(Math.random() * pool.length)] || RELICS_CATALOG[0];
 };
+
+const pickRelicForToken = (token) => {
+  if (token.isFirstGift) {
+    const firstPool = RELICS_CATALOG.filter(
+      (item) => item.rarity === 'commune' && item.tagId === token.sourceTagId
+    );
+    if (firstPool.length > 0) {
+      return firstPool[Math.floor(Math.random() * firstPool.length)];
+    }
+    return pickRelicByRarity('commune', token.sourceTagId);
+  }
+  const r = Math.random() * 100;
+  let rarity = 'commune';
+  if (token.isBoosted) {
+    rarity = r < 22 ? 'epique' : 'rare';
+  } else {
+    if (r < 6) rarity = 'epique';
+    else if (r < 28) rarity = 'rare';
+    else rarity = 'commune';
+  }
+  return pickRelicByRarity(rarity, token.sourceTagId);
+};
+
+const safeVibrate = (ms = 35) => {
+  try {
+    Vibration.vibrate(ms);
+  } catch (e) {}
+};
+
+const getRelicObj = (relicId) => {
+  if (relicId === ULTIMATE_RELIC_S1.id) return ULTIMATE_RELIC_S1;
+  return RELICS_CATALOG.find((r) => r.id === relicId);
+};
+
+const getTagObj = (tagId) => TAGS.find((t) => t.id === tagId) || TAGS[0];
+
+const emptyTagMap = () => ({
+  corps: 0,
+  esprit: 0,
+  maitrise: 0,
+  social: 0,
+  courage: 0,
+});
+
+function AnimatedRevealRow({ children }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const scale = useRef(new Animated.Value(0.92)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 240,
+        useNativeDriver: true,
+      }),
+      Animated.spring(scale, {
+        toValue: 1,
+        friction: 7,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [opacity, scale]);
+
+  return (
+    <Animated.View style={{ opacity, transform: [{ scale }] }}>
+      {children}
+    </Animated.View>
+  );
+}
 
 export default function App() {
   const [cures, setCures] = useState([]);
-  const [archivedXp, setArchivedXp] = useState({
-    corps: 0,
-    esprit: 0,
-    maitrise: 0,
-    social: 0,
-    courage: 0,
-  });
-  const [relicInventory, setRelicInventory] = useState({}); // { relicId: count }
-  const [discoveredRelics, setDiscoveredRelics] = useState({}); // { relicId: true }
-  const [unlockedChapters, setUnlockedChapters] = useState([]); // [1, 2...]
+  const [archivedXp, setArchivedXp] = useState(emptyTagMap());
+  const [grantedLevelsByTag, setGrantedLevelsByTag] = useState(emptyTagMap());
+  const [relicInventory, setRelicInventory] = useState({});
+  const [discoveredRelics, setDiscoveredRelics] = useState({});
+  const [unlockedChapters, setUnlockedChapters] = useState([]);
+  const [ultimatesUnlocked, setUltimatesUnlocked] = useState([]);
+  const [drawTokens, setDrawTokens] = useState([]);
+  const [claimableTokens, setClaimableTokens] = useState([]);
+  const [welcomeBonusUsed, setWelcomeBonusUsed] = useState(false);
+  const [tutorialSeen, setTutorialSeen] = useState(false);
   const [reminder, setReminder] = useState({
     enabled: true,
     hour: 20,
     minute: 30,
   });
+  const [hydrated, setHydrated] = useState(false);
 
   // Navigation: 'home' | 'create' | 'tag' | 'relics'
   const [screen, setScreen] = useState('home');
@@ -593,106 +709,282 @@ export default function App() {
   const [galleryTagFilter, setGalleryTagFilter] = useState('all');
 
   // Formulaire Nouvelle Cure
-  const [formMode, setFormMode] = useState('simple'); // 'simple' | 'rpg'
+  const [formMode, setFormMode] = useState('simple');
   const [formTitle, setFormTitle] = useState('');
   const [formTagId, setFormTagId] = useState('esprit');
   const [formSimpleDays, setFormSimpleDays] = useState(7);
   const [formCustomDays, setFormCustomDays] = useState('21');
-  const [formTrackingType, setFormTrackingType] = useState('check'); // 'check' | 'numeric'
+  const [formTrackingType, setFormTrackingType] = useState('check');
   const [formUnit, setFormUnit] = useState('pages');
 
-  // Modales
+  // Modales partagées (racine)
   const [numericModalCureId, setNumericModalCureId] = useState(null);
   const [numericInputVal, setNumericInputVal] = useState('');
 
-  const [rewardModalState, setRewardModalState] = useState(null); // { cureId, date, justCompleted, droppedRelic }
+  const [journalModalState, setJournalModalState] = useState(null); // { cureId, date }
   const [journalDraft, setJournalDraft] = useState('');
 
   const [menuCureId, setMenuCureId] = useState(null);
+  const [confirmAbandonMode, setConfirmAbandonMode] = useState(false);
   const [bilanCureId, setBilanCureId] = useState(null);
-  const [reminderModalOpen, setReminderModalOpen] = useState(false);
+  const [bilanDroppedRelic, setBilanDroppedRelic] = useState(null);
 
-  // Modales Lore & Troc
+  const [reminderModalOpen, setReminderModalOpen] = useState(false);
+  const [reminderDraft, setReminderDraft] = useState({
+    enabled: true,
+    hour: 20,
+    minute: 30,
+  });
+
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [faqModalOpen, setFaqModalOpen] = useState(false);
+
+  // Modales Reliques / Lore / Tirages
   const [readingChapter, setReadingChapter] = useState(null);
+  const [chapter1PopupOpen, setChapter1PopupOpen] = useState(false);
+  const [ultimatePopupOpen, setUltimatePopupOpen] = useState(false);
+
   const [barterChapter, setBarterChapter] = useState(null);
-  const [barterSelection, setBarterSelection] = useState({}); // { relicId: qtySelected }
+  const [barterSelection, setBarterSelection] = useState({});
+
+  const [drawResultsState, setDrawResultsState] = useState(null); // { items: [], showChapter1After: false }
+  const [revealedCount, setRevealedCount] = useState(0);
+
+  // Toast animé
+  const [toast, setToast] = useState(null); // { text, accent }
+  const toastY = useRef(new Animated.Value(-24)).current;
+  const toastOpacity = useRef(new Animated.Value(0)).current;
+  const toastTimer = useRef(null);
+
+  // Pulse pour le bouton "Réclamer"
+  const claimPulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     loadState();
   }, []);
 
+  useEffect(() => {
+    if (claimableTokens.length > 0) {
+      const anim = Animated.loop(
+        Animated.sequence([
+          Animated.timing(claimPulse, {
+            toValue: 1.03,
+            duration: 700,
+            useNativeDriver: true,
+          }),
+          Animated.timing(claimPulse, {
+            toValue: 1,
+            duration: 700,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+      anim.start();
+      return () => anim.stop();
+    }
+    claimPulse.setValue(1);
+  }, [claimableTokens.length, claimPulse]);
+
+  // Révélation séquentielle des résultats de tirage
+  useEffect(() => {
+    if (!drawResultsState) return undefined;
+    if (revealedCount >= drawResultsState.items.length) return undefined;
+    const t = setTimeout(() => {
+      safeVibrate(20);
+      setRevealedCount((n) => n + 1);
+    }, 360);
+    return () => clearTimeout(t);
+  }, [drawResultsState, revealedCount]);
+
+  // Gestion bouton retour Android pour les écrans
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (screen === 'create') {
+        handleLeaveCreate();
+        return true;
+      }
+      if (screen === 'tag' || screen === 'relics') {
+        setScreen('home');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  });
+
+  const showToast = (text, accent = '#10B981') => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast({ text, accent });
+    toastY.setValue(-24);
+    toastOpacity.setValue(0);
+    Animated.parallel([
+      Animated.spring(toastY, {
+        toValue: 0,
+        friction: 7,
+        useNativeDriver: true,
+      }),
+      Animated.timing(toastOpacity, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+    ]).start();
+    toastTimer.current = setTimeout(() => {
+      Animated.parallel([
+        Animated.timing(toastY, {
+          toValue: -20,
+          duration: 220,
+          useNativeDriver: true,
+        }),
+        Animated.timing(toastOpacity, {
+          toValue: 0,
+          duration: 220,
+          useNativeDriver: true,
+        }),
+      ]).start(() => setToast(null));
+    }, 2800);
+  };
+
+  const computeXpMapFromData = (curesList, archMap) => {
+    const map = { ...emptyTagMap(), ...(archMap || {}) };
+    (curesList || []).forEach((c) => {
+      const sum = (c.logs || []).reduce(
+        (acc, l) =>
+          acc + (l.xpEarned || 0) + (l.bonusXp || 0) + (l.welcomeXp || 0),
+        0
+      );
+      map[c.tagId] = (map[c.tagId] || 0) + sum;
+    });
+    return map;
+  };
+
   const loadState = async () => {
     try {
-      const rawV3 = await AsyncStorage.getItem(STORAGE_KEY_V3);
-      if (rawV3) {
-        const parsed = JSON.parse(rawV3);
-        if (parsed.cures) setCures(parsed.cures);
-        if (parsed.archivedXp) setArchivedXp(parsed.archivedXp);
-        if (parsed.relicInventory) setRelicInventory(parsed.relicInventory);
-        if (parsed.discoveredRelics) setDiscoveredRelics(parsed.discoveredRelics);
-        if (parsed.unlockedChapters) setUnlockedChapters(parsed.unlockedChapters);
-        if (parsed.reminder) setReminder(parsed.reminder);
+      const rawV4 = await AsyncStorage.getItem(STORAGE_KEY_V4);
+      if (rawV4) {
+        const p = JSON.parse(rawV4);
+        if (p.cures) setCures(p.cures);
+        if (p.archivedXp) setArchivedXp({ ...emptyTagMap(), ...p.archivedXp });
+        if (p.grantedLevelsByTag)
+          setGrantedLevelsByTag({ ...emptyTagMap(), ...p.grantedLevelsByTag });
+        if (p.relicInventory) setRelicInventory(p.relicInventory);
+        if (p.discoveredRelics) setDiscoveredRelics(p.discoveredRelics);
+        if (p.unlockedChapters) setUnlockedChapters(p.unlockedChapters);
+        if (p.ultimatesUnlocked) setUltimatesUnlocked(p.ultimatesUnlocked);
+        if (p.drawTokens) setDrawTokens(p.drawTokens);
+        if (p.claimableTokens) setClaimableTokens(p.claimableTokens);
+        setWelcomeBonusUsed(!!p.welcomeBonusUsed);
+        setTutorialSeen(!!p.tutorialSeen);
+        if (p.reminder) setReminder(p.reminder);
+        if (!p.tutorialSeen) setTutorialOpen(true);
+        setHydrated(true);
         return;
       }
 
-      // Migration douce depuis la v2 si présente
-      const rawV2 = await AsyncStorage.getItem(STORAGE_KEY_V2);
-      if (rawV2) {
-        const parsedV2 = JSON.parse(rawV2);
-        if (parsedV2.cures) {
-          setCures(
-            parsedV2.cures.map((c) => ({
-              ...c,
-              daysSinceLastDrop: c.logs ? c.logs.length : 0,
-            }))
-          );
+      // Migration douce depuis v3 ou v2
+      const rawPrev =
+        (await AsyncStorage.getItem(STORAGE_KEY_V3)) ||
+        (await AsyncStorage.getItem(STORAGE_KEY_V2));
+      if (rawPrev) {
+        const p = JSON.parse(rawPrev);
+        const migCures = p.cures || [];
+        const migArch = { ...emptyTagMap(), ...(p.archivedXp || {}) };
+        const xpMap = computeXpMapFromData(migCures, migArch);
+        const migGranted = emptyTagMap();
+        TAGS.forEach((t) => {
+          migGranted[t.id] = Math.floor((xpMap[t.id] || 0) / 100);
+        });
+        const migChapters = p.unlockedChapters || [];
+        const migDisc = { ...(p.discoveredRelics || {}) };
+        const migInv = { ...(p.relicInventory || {}) };
+        const migUlt = [];
+        if (LORE_CHAPTERS.every((ch) => migChapters.includes(ch.number))) {
+          migUlt.push(ULTIMATE_RELIC_S1.id);
+          migDisc[ULTIMATE_RELIC_S1.id] = true;
+          migInv[ULTIMATE_RELIC_S1.id] = 1;
         }
-        if (parsedV2.archivedXp) setArchivedXp(parsedV2.archivedXp);
-        if (parsedV2.reminder) setReminder(parsedV2.reminder);
+        const hasHistory =
+          migCures.some((c) => c.logs && c.logs.length > 0) ||
+          Object.values(migArch).some((v) => v > 0);
+        setCures(migCures);
+        setArchivedXp(migArch);
+        setGrantedLevelsByTag(migGranted);
+        setRelicInventory(migInv);
+        setDiscoveredRelics(migDisc);
+        setUnlockedChapters(migChapters);
+        setUltimatesUnlocked(migUlt);
+        setWelcomeBonusUsed(hasHistory);
+        setTutorialSeen(migCures.length > 0);
+        if (p.reminder) setReminder(p.reminder);
+        if (migCures.length === 0) setTutorialOpen(true);
+      } else {
+        setTutorialOpen(true);
       }
     } catch (e) {
       console.log('Erreur chargement:', e);
+    } finally {
+      setHydrated(true);
     }
   };
 
   const persistAll = async (overrides = {}) => {
-    const nextCures = overrides.cures !== undefined ? overrides.cures : cures;
-    const nextArchivedXp =
-      overrides.archivedXp !== undefined ? overrides.archivedXp : archivedXp;
-    const nextInventory =
-      overrides.relicInventory !== undefined
-        ? overrides.relicInventory
-        : relicInventory;
-    const nextDiscovered =
-      overrides.discoveredRelics !== undefined
-        ? overrides.discoveredRelics
-        : discoveredRelics;
-    const nextChapters =
-      overrides.unlockedChapters !== undefined
-        ? overrides.unlockedChapters
-        : unlockedChapters;
-    const nextReminder =
-      overrides.reminder !== undefined ? overrides.reminder : reminder;
+    const next = {
+      cures: overrides.cures !== undefined ? overrides.cures : cures,
+      archivedXp:
+        overrides.archivedXp !== undefined ? overrides.archivedXp : archivedXp,
+      grantedLevelsByTag:
+        overrides.grantedLevelsByTag !== undefined
+          ? overrides.grantedLevelsByTag
+          : grantedLevelsByTag,
+      relicInventory:
+        overrides.relicInventory !== undefined
+          ? overrides.relicInventory
+          : relicInventory,
+      discoveredRelics:
+        overrides.discoveredRelics !== undefined
+          ? overrides.discoveredRelics
+          : discoveredRelics,
+      unlockedChapters:
+        overrides.unlockedChapters !== undefined
+          ? overrides.unlockedChapters
+          : unlockedChapters,
+      ultimatesUnlocked:
+        overrides.ultimatesUnlocked !== undefined
+          ? overrides.ultimatesUnlocked
+          : ultimatesUnlocked,
+      drawTokens:
+        overrides.drawTokens !== undefined ? overrides.drawTokens : drawTokens,
+      claimableTokens:
+        overrides.claimableTokens !== undefined
+          ? overrides.claimableTokens
+          : claimableTokens,
+      welcomeBonusUsed:
+        overrides.welcomeBonusUsed !== undefined
+          ? overrides.welcomeBonusUsed
+          : welcomeBonusUsed,
+      tutorialSeen:
+        overrides.tutorialSeen !== undefined
+          ? overrides.tutorialSeen
+          : tutorialSeen,
+      reminder:
+        overrides.reminder !== undefined ? overrides.reminder : reminder,
+    };
 
-    setCures(nextCures);
-    setArchivedXp(nextArchivedXp);
-    setRelicInventory(nextInventory);
-    setDiscoveredRelics(nextDiscovered);
-    setUnlockedChapters(nextChapters);
-    setReminder(nextReminder);
+    setCures(next.cures);
+    setArchivedXp(next.archivedXp);
+    setGrantedLevelsByTag(next.grantedLevelsByTag);
+    setRelicInventory(next.relicInventory);
+    setDiscoveredRelics(next.discoveredRelics);
+    setUnlockedChapters(next.unlockedChapters);
+    setUltimatesUnlocked(next.ultimatesUnlocked);
+    setDrawTokens(next.drawTokens);
+    setClaimableTokens(next.claimableTokens);
+    setWelcomeBonusUsed(next.welcomeBonusUsed);
+    setTutorialSeen(next.tutorialSeen);
+    setReminder(next.reminder);
 
     try {
-      await AsyncStorage.setItem(
-        STORAGE_KEY_V3,
-        JSON.stringify({
-          cures: nextCures,
-          archivedXp: nextArchivedXp,
-          relicInventory: nextInventory,
-          discoveredRelics: nextDiscovered,
-          unlockedChapters: nextChapters,
-          reminder: nextReminder,
-        })
-      );
+      await AsyncStorage.setItem(STORAGE_KEY_V4, JSON.stringify(next));
     } catch (e) {
       console.log('Erreur sauvegarde:', e);
     }
@@ -714,7 +1006,7 @@ export default function App() {
       if (status !== 'granted') {
         Alert.alert(
           'Notifications bloquées',
-          'Active les notifications pour Expo Go dans les réglages Android pour recevoir ton rappel quotidien.'
+          'Active les notifications dans les réglages Android pour recevoir ton rappel quotidien.'
         );
         return;
       }
@@ -734,7 +1026,7 @@ export default function App() {
       await Notifications.scheduleNotificationAsync({
         content: {
           title: 'Barre Haute — Point quotidien',
-          body: 'Valide tes cures du jour, tente une relique et fais grimper tes stats.',
+          body: 'Valide tes cures du jour et récupère tes jetons.',
           sound: true,
         },
         trigger,
@@ -748,24 +1040,36 @@ export default function App() {
     try {
       const { status } = await Notifications.requestPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission requise', 'Autorise les notifications dans Android.');
+        Alert.alert(
+          'Permission requise',
+          'Autorise les notifications dans Android.'
+        );
         return;
       }
       const trigger = Notifications.SchedulableTriggerInputTypes?.TIME_INTERVAL
-        ? { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 3 }
+        ? {
+            type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+            seconds: 3,
+          }
         : { seconds: 3 };
 
       await Notifications.scheduleNotificationAsync({
         content: {
           title: 'Barre Haute — Test de rappel',
-          body: 'Ton rappel quotidien global fonctionne parfaitement.',
+          body: 'Ton rappel quotidien global fonctionne.',
           sound: true,
         },
         trigger,
       });
-      Alert.alert('Test lancé', 'Verrouille ton écran : la notif arrive dans 3 secondes.');
+      Alert.alert(
+        'Test lancé',
+        'Verrouille ton écran : la notif arrive dans 3 secondes.'
+      );
     } catch (e) {
-      Alert.alert('Info', 'Impossible de tester les notifications sur cet appareil.');
+      Alert.alert(
+        'Info',
+        'Impossible de tester les notifications sur cet appareil.'
+      );
     }
   };
 
@@ -794,28 +1098,51 @@ export default function App() {
     return { streak, multiplier };
   };
 
-  const computeTagXpMap = () => {
-    const map = { ...archivedXp };
-    cures.forEach((c) => {
-      const sum = c.logs.reduce(
-        (acc, l) => acc + (l.xpEarned || 0) + (l.bonusXp || 0),
-        0
-      );
-      map[c.tagId] = (map[c.tagId] || 0) + sum;
-    });
-    return map;
+  const tagXpMap = computeXpMapFromData(cures, archivedXp);
+  const activeCures = cures.filter((c) => c.status === 'active');
+
+  const resetCreateForm = () => {
+    setFormMode('simple');
+    setFormTitle('');
+    setFormTagId('esprit');
+    setFormSimpleDays(7);
+    setFormCustomDays('21');
+    setFormTrackingType('check');
+    setFormUnit('pages');
   };
 
-  const getTagObj = (tagId) => TAGS.find((t) => t.id === tagId) || TAGS[0];
-  const getRelicObj = (relicId) => RELICS_CATALOG.find((r) => r.id === relicId);
+  const isCreateDirty = () =>
+    formTitle.trim().length > 0 ||
+    formCustomDays.trim() !== '21' ||
+    formUnit.trim() !== 'pages';
 
-  const activeCures = cures.filter((c) => c.status === 'active');
+  const handleLeaveCreate = () => {
+    if (!isCreateDirty()) {
+      setScreen('home');
+      return;
+    }
+    Alert.alert(
+      'Modifications non enregistrées',
+      'Quitter sans lancer cette cure ? Tes saisies seront supprimées.',
+      [
+        { text: 'Rester', style: 'cancel' },
+        {
+          text: 'Supprimer',
+          style: 'destructive',
+          onPress: () => {
+            resetCreateForm();
+            setScreen('home');
+          },
+        },
+      ]
+    );
+  };
 
   const handleOpenCreateScreen = () => {
     if (activeCures.length >= MAX_ACTIVE_CURES) {
       Alert.alert(
         `Plafond atteint (${MAX_ACTIVE_CURES}/${MAX_ACTIVE_CURES})`,
-        'Termine ou abandonne une cure en cours avant d’en ouvrir une nouvelle : garde le cap sans te disperser.'
+        'Termine ou abandonne une cure en cours avant d’en ouvrir une nouvelle.'
       );
       return;
     }
@@ -824,7 +1151,10 @@ export default function App() {
 
   const handleCreateCure = async () => {
     if (activeCures.length >= MAX_ACTIVE_CURES) {
-      Alert.alert('Plafond atteint', `Maximum ${MAX_ACTIVE_CURES} cures actives simultanées.`);
+      Alert.alert(
+        'Plafond atteint',
+        `Maximum ${MAX_ACTIVE_CURES} cures actives simultanées.`
+      );
       return;
     }
 
@@ -862,100 +1192,155 @@ export default function App() {
       status: 'active',
       createdAt: getTodayKey(),
       completedAt: null,
-      daysSinceLastDrop: 0, // Jour 1 = 0 % de chance de relique
       logs: [],
     };
 
     const nextCures = [newCure, ...cures];
-    await persistAll({ cures: nextCures });
+    await persistAll({ cures: nextCures, tutorialSeen: true });
     if (reminder.enabled && cures.length === 0) {
       await scheduleGlobalReminder(reminder);
     }
 
-    setFormTitle('');
+    resetCreateForm();
     setScreen('home');
+    showToast(`Cure « ${cleanTitle} » lancée !`, getTagObj(newCure.tagId).color);
   };
 
   const recordValidation = async (cureId, numericValue = 1) => {
+    const targetCure = cures.find((c) => c.id === cureId);
+    if (!targetCure) return;
     const today = getTodayKey();
-    const { multiplier } = computeMomentum();
-    const baseXp = Math.round(20 * multiplier);
+    const existingIdx = targetCure.logs.findIndex((l) => l.date === today);
 
-    let justCompleted = false;
-    let droppedRelic = null;
-    const nextInventory = { ...relicInventory };
-    const nextDiscovered = { ...discoveredRelics };
-
-    const nextCures = cures.map((c) => {
-      if (c.id !== cureId) return c;
-      const existingIdx = c.logs.findIndex((l) => l.date === today);
-
-      if (existingIdx >= 0) {
-        // Correction autorisée jusqu'à minuit sans re-tirer de relique
+    // Correction d'une saisie chiffrée du même jour sans re-générer d'XP ni de jeton
+    if (existingIdx >= 0) {
+      const nextCures = cures.map((c) => {
+        if (c.id !== cureId) return c;
         const updatedLogs = [...c.logs];
         updatedLogs[existingIdx] = {
           ...updatedLogs[existingIdx],
           value: numericValue,
         };
-        if (updatedLogs[existingIdx].relicDroppedId) {
-          droppedRelic = getRelicObj(updatedLogs[existingIdx].relicDroppedId);
-        }
         return { ...c, logs: updatedLogs };
-      }
+      });
+      await persistAll({ cures: nextCures });
+      safeVibrate(20);
+      showToast(`Saisie mise à jour (${numericValue} ${targetCure.unit})`, '#38BDF8');
+      return;
+    }
 
-      const nextDayNumber = c.logs.length + 1;
-      const reachedGoal = nextDayNumber >= c.targetDays;
-      if (reachedGoal) justCompleted = true;
+    const { multiplier } = computeMomentum();
+    const baseXp = Math.round(20 * multiplier);
+    const sparkXp = Math.floor(Math.random() * 19) + 4; // 4 à 22 XP bonus
+    const isVeryFirstClick = !welcomeBonusUsed;
 
-      const dropInfo = getCureDropInfo(c);
-      const roll = Math.random() * 100;
-      const didDrop = dropInfo.chance > 0 && roll < dropInfo.chance;
+    const prevTagXp = tagXpMap[targetCure.tagId] || 0;
+    const welcomeXp = isVeryFirstClick
+      ? Math.max(0, 100 - (prevTagXp + baseXp + sparkXp))
+      : 0;
 
-      if (didDrop) {
-        droppedRelic = pickRelicForCure(c, dropInfo.isGuaranteedFinal);
-        nextInventory[droppedRelic.id] = (nextInventory[droppedRelic.id] || 0) + 1;
-        nextDiscovered[droppedRelic.id] = true;
-      }
+    const nextDayNumber = targetCure.logs.length + 1;
+    const reachedGoal = nextDayNumber >= targetCure.targetDays;
+    const prompt = JOURNAL_PROMPTS[(nextDayNumber - 1) % JOURNAL_PROMPTS.length];
 
-      // Petit éclat d'XP quotidien (10 à 25 XP) même sans drop de relique
-      const sparkXp = [10, 15, 20, 25][Math.floor(Math.random() * 4)];
-      const prompt = JOURNAL_PROMPTS[(nextDayNumber - 1) % JOURNAL_PROMPTS.length];
+    let finalGuaranteedRelic = null;
+    const nextInventory = { ...relicInventory };
+    const nextDiscovered = { ...discoveredRelics };
 
-      const newLog = {
-        dayNumber: nextDayNumber,
-        date: today,
-        value: numericValue,
-        xpEarned: baseXp,
-        bonusXp: sparkXp,
-        relicDroppedId: droppedRelic ? droppedRelic.id : null,
-        prompt,
-        note: '',
-      };
+    if (reachedGoal && targetCure.targetDays >= 7) {
+      const rar = getGuaranteedFinalRarity(targetCure.targetDays);
+      finalGuaranteedRelic = pickRelicByRarity(rar, targetCure.tagId);
+      nextInventory[finalGuaranteedRelic.id] =
+        (nextInventory[finalGuaranteedRelic.id] || 0) + 1;
+      nextDiscovered[finalGuaranteedRelic.id] = true;
+    }
 
+    const newLog = {
+      dayNumber: nextDayNumber,
+      date: today,
+      value: numericValue,
+      xpEarned: baseXp,
+      bonusXp: sparkXp,
+      welcomeXp,
+      relicDroppedId: finalGuaranteedRelic ? finalGuaranteedRelic.id : null,
+      prompt,
+      note: '',
+    };
+
+    const nextCures = cures.map((c) => {
+      if (c.id !== cureId) return c;
       return {
         ...c,
         logs: [...c.logs, newLog],
-        daysSinceLastDrop: didDrop ? 0 : (c.daysSinceLastDrop || 0) + 1,
         status: reachedGoal ? 'completed' : 'active',
         completedAt: reachedGoal ? today : null,
       };
     });
 
+    // Jeton quotidien stocké avec sa décimale exacte indexée sur sparkXp & momentum
+    const dailyChance = makeDailyTokenChance(sparkXp, multiplier);
+    const dailyToken = {
+      id: `d_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      chance: dailyChance,
+      isBoosted: false,
+      isFirstGift: false,
+      sourceTagId: targetCure.tagId,
+      createdAt: today,
+    };
+    const nextDrawTokens = [...drawTokens, dailyToken];
+
+    // Paliers XP -> jetons boostés réclamables
+    const newTotalTagXp = prevTagXp + baseXp + sparkXp + welcomeXp;
+    const newLevel = Math.floor(newTotalTagXp / 100);
+    const alreadyGranted = grantedLevelsByTag[targetCure.tagId] || 0;
+    const levelsGained = Math.max(0, newLevel - alreadyGranted);
+
+    const nextGranted = {
+      ...grantedLevelsByTag,
+      [targetCure.tagId]: alreadyGranted + levelsGained,
+    };
+    const nextClaimable = [...claimableTokens];
+
+    for (let i = 0; i < levelsGained; i += 1) {
+      const firstTokenEver = isVeryFirstClick && i === 0;
+      nextClaimable.push({
+        id: `xp_${Date.now()}_${i}_${Math.floor(Math.random() * 1000)}`,
+        chance: firstTokenEver ? 100 : makeBoostedTokenChance(),
+        isBoosted: true,
+        isFirstGift: firstTokenEver,
+        sourceTagId: targetCure.tagId,
+        createdAt: today,
+      });
+    }
+
     await persistAll({
       cures: nextCures,
       relicInventory: nextInventory,
       discoveredRelics: nextDiscovered,
+      drawTokens: nextDrawTokens,
+      claimableTokens: nextClaimable,
+      grantedLevelsByTag: nextGranted,
+      welcomeBonusUsed: true,
     });
 
-    const updatedCure = nextCures.find((c) => c.id === cureId);
-    const todayLog = updatedCure?.logs.find((l) => l.date === today);
-    setJournalDraft(todayLog?.note || '');
-    setRewardModalState({
-      cureId,
-      date: today,
-      justCompleted,
-      droppedRelic,
-    });
+    safeVibrate(levelsGained > 0 ? 70 : 35);
+    const tagObj = getTagObj(targetCure.tagId);
+    if (levelsGained > 0) {
+      showToast(
+        `Niv. ${newLevel} ! +${baseXp + sparkXp + welcomeXp} XP · +1 jeton boosté à réclamer`,
+        '#F97316'
+      );
+    } else {
+      showToast(
+        `+${baseXp} XP (+${sparkXp} bonus) · +1 jeton (${formatPct(dailyChance)})`,
+        tagObj.color
+      );
+    }
+
+    if (reachedGoal) {
+      setBilanDroppedRelic(finalGuaranteedRelic);
+      setBilanCureId(cureId);
+    }
   };
 
   const handlePressValidate = (cure) => {
@@ -964,14 +1349,7 @@ export default function App() {
 
     if (todayLog) {
       setJournalDraft(todayLog.note || '');
-      setRewardModalState({
-        cureId: cure.id,
-        date: today,
-        justCompleted: cure.status === 'completed',
-        droppedRelic: todayLog.relicDroppedId
-          ? getRelicObj(todayLog.relicDroppedId)
-          : null,
-      });
+      setJournalModalState({ cureId: cure.id, date: today });
       return;
     }
 
@@ -991,103 +1369,233 @@ export default function App() {
     }
     const targetId = numericModalCureId;
     setNumericModalCureId(null);
+    setNumericInputVal('');
     recordValidation(targetId, val);
   };
 
-  const handleSaveJournalAndClose = async () => {
-    if (!rewardModalState) return;
-    const { cureId, date, justCompleted } = rewardModalState;
-
-    const nextCures = cures.map((c) => {
-      if (c.id !== cureId) return c;
-      const updatedLogs = c.logs.map((l) =>
-        l.date === date ? { ...l, note: journalDraft.trim() } : l
-      );
-      return { ...c, logs: updatedLogs };
-    });
-
-    await persistAll({ cures: nextCures });
-    setRewardModalState(null);
-
-    if (justCompleted) {
-      setBilanCureId(cureId);
+  const handleDismissNumeric = () => {
+    if (numericInputVal.trim().length === 0) {
+      setNumericModalCureId(null);
+      return;
     }
-  };
-
-  const handleAbandonCure = (cure) => {
-    setMenuCureId(null);
     Alert.alert(
-      'Abandonner cette cure ?',
-      `« ${cure.title} » sera retirée, mais tes points d'expérience déjà gagnés sur ${
-        getTagObj(cure.tagId).label
-      } ainsi que tes reliques trouvées restent acquis.`,
+      'Modifications non enregistrées',
+      'Supprimer la valeur saisie ?',
       [
-        { text: 'Annuler', style: 'cancel' },
+        { text: 'Rester', style: 'cancel' },
         {
-          text: 'Abandonner',
+          text: 'Supprimer',
           style: 'destructive',
-          onPress: async () => {
-            const earned = cure.logs.reduce(
-              (acc, l) => acc + (l.xpEarned || 0) + (l.bonusXp || 0),
-              0
-            );
-            const nextArchived = {
-              ...archivedXp,
-              [cure.tagId]: (archivedXp[cure.tagId] || 0) + earned,
-            };
-            const nextCures = cures.filter((c) => c.id !== cure.id);
-            await persistAll({ cures: nextCures, archivedXp: nextArchived });
+          onPress: () => {
+            setNumericInputVal('');
+            setNumericModalCureId(null);
           },
         },
       ]
     );
   };
 
-  const buildJournalText = (cure) => {
-    const tag = getTagObj(cure.tagId);
-    const totalUnits = cure.logs.reduce((acc, l) => acc + (l.value || 0), 0);
-    const totalXp = cure.logs.reduce(
-      (acc, l) => acc + (l.xpEarned || 0) + (l.bonusXp || 0),
-      0
-    );
-
-    const header = [
-      `BARRE HAUTE — CARNET DE CURE`,
-      `Cure : ${cure.title}`,
-      `Attribut : ${tag.icon} ${tag.label} (${cure.mode === 'rpg' ? 'Mode RPG' : 'Mode Simple'})`,
-      `Progression : ${cure.logs.length}/${cure.targetDays} jours (${Math.round(
-        (cure.logs.length / cure.targetDays) * 100
-      )}%)`,
-      cure.trackingType === 'numeric' ? `Cumul total : ${totalUnits} ${cure.unit}` : null,
-      `Expérience gagnée : +${totalXp} XP`,
-      `----------------------------------------`,
-      ``,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    const entries = cure.logs
-      .map((l) => {
-        const valStr =
-          cure.trackingType === 'numeric' ? ` — ${l.value} ${cure.unit}` : '';
-        const relicFound = l.relicDroppedId
-          ? `\nRelique trouvée : ${getRelicObj(l.relicDroppedId)?.name}`
-          : '';
-        const noteStr = l.note
-          ? `Question : ${l.prompt}\nNote : ${l.note}`
-          : `(Aucune note écrite ce jour-là)`;
-        return `Jour ${l.dayNumber}/${cure.targetDays} (${l.date})${valStr}${relicFound}\n${noteStr}`;
-      })
-      .join('\n\n');
-
-    return `${header}${entries || 'Aucune entrée enregistrée.'}`;
+  const handleSaveJournal = async () => {
+    if (!journalModalState) return;
+    const { cureId, date } = journalModalState;
+    const nextCures = cures.map((c) => {
+      if (c.id !== cureId) return c;
+      return {
+        ...c,
+        logs: c.logs.map((l) =>
+          l.date === date ? { ...l, note: journalDraft.trim() } : l
+        ),
+      };
+    });
+    await persistAll({ cures: nextCures });
+    setJournalModalState(null);
+    showToast('Note enregistrée', '#10B981');
   };
 
-  const handleExportJournalEmail = async (cure) => {
-    const subject = encodeURIComponent(
-      `Barre Haute — Mon journal de cure : ${cure.title}`
+  const handleDismissJournal = () => {
+    if (!journalModalState) return;
+    const c = cures.find((x) => x.id === journalModalState.cureId);
+    const saved =
+      c?.logs.find((l) => l.date === journalModalState.date)?.note || '';
+    if (journalDraft.trim() === saved.trim()) {
+      setJournalModalState(null);
+      return;
+    }
+    Alert.alert(
+      'Modifications non enregistrées',
+      'Supprimer les changements sur cette note ?',
+      [
+        { text: 'Rester', style: 'cancel' },
+        {
+          text: 'Supprimer',
+          style: 'destructive',
+          onPress: () => setJournalModalState(null),
+        },
+      ]
     );
-    const body = encodeURIComponent(buildJournalText(cure));
+  };
+
+  // Réclamer les jetons d'XP boostés vers la bourse commune
+  const handleClaimBoostedTokens = async () => {
+    if (claimableTokens.length === 0) return;
+    const nextDraw = [...drawTokens, ...claimableTokens];
+    const hasFirstGift = claimableTokens.some((t) => t.isFirstGift);
+    const count = claimableTokens.length;
+
+    await persistAll({ drawTokens: nextDraw, claimableTokens: [] });
+    safeVibrate(45);
+    showToast(
+      hasFirstGift
+        ? 'Jeton 100% ajouté à la bourse — tire-le !'
+        : `${count} jeton${count > 1 ? 's' : ''} boosté${
+            count > 1 ? 's' : ''
+          } ajouté${count > 1 ? 's' : ''} à la bourse !`,
+      '#F97316'
+    );
+  };
+
+  // Tirer ×1 ou Tout lancer depuis la bourse commune
+  const handleDrawTokens = async (mode) => {
+    if (drawTokens.length === 0) return;
+    // Prioriser le jeton cadeau 100% pour garantir un onboarding fluide
+    const sorted = [...drawTokens].sort(
+      (a, b) => (b.isFirstGift ? 1 : 0) - (a.isFirstGift ? 1 : 0)
+    );
+    const toDraw = mode === 'all' ? sorted : [sorted[0]];
+    const drawnIds = new Set(toDraw.map((t) => t.id));
+    const remaining = drawTokens.filter((t) => !drawnIds.has(t.id));
+
+    const nextInv = { ...relicInventory };
+    const nextDisc = { ...discoveredRelics };
+    let showChapter1After = false;
+    const items = [];
+
+    toDraw.forEach((tok) => {
+      const roll = Math.random() * 100;
+      const hit = tok.chance >= 100 || roll < tok.chance;
+      if (hit) {
+        const relic = pickRelicForToken(tok);
+        nextInv[relic.id] = (nextInv[relic.id] || 0) + 1;
+        nextDisc[relic.id] = true;
+        if (tok.isFirstGift && !unlockedChapters.includes(1)) {
+          showChapter1After = true;
+        }
+        items.push({ token: tok, hit: true, relic });
+      } else {
+        items.push({ token: tok, hit: false, relic: null });
+      }
+    });
+
+    await persistAll({
+      drawTokens: remaining,
+      relicInventory: nextInv,
+      discoveredRelics: nextDisc,
+    });
+
+    setRevealedCount(0);
+    setDrawResultsState({ items, showChapter1After });
+  };
+
+  const handleCloseDrawResults = async () => {
+    const shouldOpenCh1 = drawResultsState?.showChapter1After;
+    setDrawResultsState(null);
+    setRevealedCount(0);
+
+    if (shouldOpenCh1 && !unlockedChapters.includes(1)) {
+      const nextChapters = Array.from(new Set([...unlockedChapters, 1])).sort(
+        (a, b) => a - b
+      );
+      await persistAll({ unlockedChapters: nextChapters });
+      setChapter1PopupOpen(true);
+    }
+  };
+
+  // Abandon fiable sans Alert imbriquée dans une Modal
+  const handleConfirmAbandonExecute = async (cure) => {
+    const earned = cure.logs.reduce(
+      (acc, l) =>
+        acc + (l.xpEarned || 0) + (l.bonusXp || 0) + (l.welcomeXp || 0),
+      0
+    );
+    const nextArchived = {
+      ...archivedXp,
+      [cure.tagId]: (archivedXp[cure.tagId] || 0) + earned,
+    };
+    const nextCures = cures.filter((c) => c.id !== cure.id);
+    setMenuCureId(null);
+    setConfirmAbandonMode(false);
+    await persistAll({ cures: nextCures, archivedXp: nextArchived });
+    showToast(
+      `Cure retirée · +${earned} XP conservés`,
+      getTagObj(cure.tagId).color
+    );
+  };
+
+  const closeMenuModal = () => {
+    setMenuCureId(null);
+    setConfirmAbandonMode(false);
+  };
+
+  const buildJournalText = (cure, statusOverride = null) => {
+    const tag = getTagObj(cure.tagId);
+    const status = statusOverride || cure.status;
+    const statusLabel =
+      status === 'completed'
+        ? 'Complétée'
+        : status === 'abandoned'
+        ? 'Abandonnée'
+        : 'En cours';
+    const startDate = cure.createdAt || cure.logs[0]?.date || getTodayKey();
+    const endDate =
+      status === 'completed'
+        ? cure.completedAt ||
+          cure.logs[cure.logs.length - 1]?.date ||
+          getTodayKey()
+        : status === 'abandoned'
+        ? getTodayKey()
+        : 'En cours';
+    const maxStreak = computeMaxStreak(cure.logs);
+    const totalXp = cure.logs.reduce(
+      (acc, l) =>
+        acc + (l.xpEarned || 0) + (l.bonusXp || 0) + (l.welcomeXp || 0),
+      0
+    );
+    const totalUnits = cure.logs.reduce((acc, l) => acc + (l.value || 0), 0);
+    const notes = cure.logs.filter((l) => l.note && l.note.trim().length > 0);
+
+    const lines = [
+      'BARRE HAUTE — LOG DE QUÊTE',
+      `Titre : ${cure.title}`,
+      `Catégorie : ${tag.label}`,
+      `Statut : ${statusLabel}`,
+      `Dates : du ${startDate} au ${endDate}`,
+      `Jours cochés : ${cure.logs.length}/${cure.targetDays}`,
+      `Série max : ${maxStreak} jour${maxStreak > 1 ? 's' : ''}`,
+      cure.trackingType === 'numeric' ? `Cumul : ${totalUnits} ${cure.unit}` : null,
+      `XP gagnée : +${totalXp} XP`,
+      '',
+      `Résumé des notes (${notes.length}) :`,
+    ].filter((x) => x !== null);
+
+    if (notes.length === 0) {
+      lines.push('(Aucune note écrite)');
+    } else {
+      notes.forEach((l) => {
+        const compact = l.note.trim().replace(/\s+/g, ' ');
+        lines.push(`- J${l.dayNumber} (${l.date}) : ${compact}`);
+      });
+    }
+
+    return lines.join('\n');
+  };
+
+  const handleExportJournalEmail = async (cure, statusOverride = null) => {
+    const text = buildJournalText(cure, statusOverride);
+    const statusSuffix = statusOverride === 'abandoned' ? ' (Abandonnée)' : '';
+    const subject = encodeURIComponent(
+      `Barre Haute — Log : ${cure.title}${statusSuffix}`
+    );
+    const body = encodeURIComponent(text);
     const url = `mailto:?subject=${subject}&body=${body}`;
     try {
       const supported = await Linking.canOpenURL(url);
@@ -1095,14 +1603,14 @@ export default function App() {
         await Linking.openURL(url);
       } else {
         await Share.share({
-          title: `Journal Barre Haute — ${cure.title}`,
-          message: buildJournalText(cure),
+          title: `Log Barre Haute — ${cure.title}`,
+          message: text,
         });
       }
     } catch (e) {
       await Share.share({
-        title: `Journal Barre Haute — ${cure.title}`,
-        message: buildJournalText(cure),
+        title: `Log Barre Haute — ${cure.title}`,
+        message: text,
       });
     }
   };
@@ -1110,36 +1618,57 @@ export default function App() {
   const handleShareJournalText = async (cure) => {
     try {
       await Share.share({
-        title: `Journal Barre Haute — ${cure.title}`,
+        title: `Log Barre Haute — ${cure.title}`,
         message: buildJournalText(cure),
       });
     } catch (e) {}
   };
 
-  // Gestion du Troc de Reliques pour débloquer un chapitre de Lore
+  // Comptoir de Troc
   const openBarterForChapter = (chapter) => {
     setBarterSelection({});
     setBarterChapter(chapter);
+  };
+
+  const hasBarterSelection = () =>
+    Object.values(barterSelection).some((qty) => qty > 0);
+
+  const handleDismissBarter = () => {
+    if (!hasBarterSelection()) {
+      setBarterChapter(null);
+      setBarterSelection({});
+      return;
+    }
+    Alert.alert(
+      'Modifications non enregistrées',
+      'Annuler la sélection de reliques ?',
+      [
+        { text: 'Rester', style: 'cancel' },
+        {
+          text: 'Supprimer',
+          style: 'destructive',
+          onPress: () => {
+            setBarterChapter(null);
+            setBarterSelection({});
+          },
+        },
+      ]
+    );
   };
 
   const toggleBarterRelic = (relicId, delta) => {
     const owned = relicInventory[relicId] || 0;
     const current = barterSelection[relicId] || 0;
     const next = Math.max(0, Math.min(owned, current + delta));
-    setBarterSelection({
-      ...barterSelection,
-      [relicId]: next,
-    });
+    setBarterSelection({ ...barterSelection, [relicId]: next });
   };
 
-  const computeSelectedBarterPoints = () => {
-    return Object.entries(barterSelection).reduce((sum, [relicId, qty]) => {
+  const computeSelectedBarterPoints = () =>
+    Object.entries(barterSelection).reduce((sum, [relicId, qty]) => {
       const relic = getRelicObj(relicId);
       if (!relic) return sum;
-      const val = RARITY_META[relic.rarity]?.barterValue || 0;
-      return sum + val * qty;
+      return sum + (RARITY_META[relic.rarity]?.barterValue || 0) * qty;
     }, 0);
-  };
 
   const handleConfirmBarter = async () => {
     if (!barterChapter) return;
@@ -1147,15 +1676,15 @@ export default function App() {
     if (selectedPts < barterChapter.costPoints) {
       Alert.alert(
         'Offrande insuffisante',
-        `Il faut ${barterChapter.costPoints} point(s) de troc pour ce chapitre (tu en as sélectionné ${selectedPts}).`
+        `Il faut ${barterChapter.costPoints} point(s) de troc (sélection : ${selectedPts}).`
       );
       return;
     }
 
-    const nextInventory = { ...relicInventory };
+    const nextInv = { ...relicInventory };
     Object.entries(barterSelection).forEach(([relicId, qty]) => {
       if (qty > 0) {
-        nextInventory[relicId] = Math.max(0, (nextInventory[relicId] || 0) - qty);
+        nextInv[relicId] = Math.max(0, (nextInv[relicId] || 0) - qty);
       }
     });
 
@@ -1163,15 +1692,64 @@ export default function App() {
       new Set([...unlockedChapters, barterChapter.number])
     ).sort((a, b) => a - b);
 
+    const allS1Done = LORE_CHAPTERS.every((ch) =>
+      nextChapters.includes(ch.number)
+    );
+    let nextUltimates = [...ultimatesUnlocked];
+    const nextDisc = { ...discoveredRelics };
+    let justUnlockedUltimate = false;
+
+    if (allS1Done && !nextUltimates.includes(ULTIMATE_RELIC_S1.id)) {
+      nextUltimates.push(ULTIMATE_RELIC_S1.id);
+      nextDisc[ULTIMATE_RELIC_S1.id] = true;
+      nextInv[ULTIMATE_RELIC_S1.id] = 1;
+      justUnlockedUltimate = true;
+    }
+
     const unlocked = barterChapter;
     await persistAll({
-      relicInventory: nextInventory,
+      relicInventory: nextInv,
+      discoveredRelics: nextDisc,
       unlockedChapters: nextChapters,
+      ultimatesUnlocked: nextUltimates,
     });
 
     setBarterChapter(null);
     setBarterSelection({});
     setReadingChapter(unlocked);
+    if (justUnlockedUltimate) {
+      setTimeout(() => setUltimatePopupOpen(true), 450);
+    }
+  };
+
+  // Rappel modal avec brouillon
+  const openReminderModal = () => {
+    setReminderDraft({ ...reminder });
+    setReminderModalOpen(true);
+  };
+
+  const isReminderDirty = () =>
+    reminderDraft.enabled !== reminder.enabled ||
+    reminderDraft.hour !== reminder.hour ||
+    reminderDraft.minute !== reminder.minute;
+
+  const handleDismissReminder = () => {
+    if (!isReminderDirty()) {
+      setReminderModalOpen(false);
+      return;
+    }
+    Alert.alert(
+      'Modifications non enregistrées',
+      'Abandonner les changements du rappel ?',
+      [
+        { text: 'Rester', style: 'cancel' },
+        {
+          text: 'Supprimer',
+          style: 'destructive',
+          onPress: () => setReminderModalOpen(false),
+        },
+      ]
+    );
   };
 
   const formatTime = (h, m) =>
@@ -1179,15 +1757,28 @@ export default function App() {
 
   const todayKey = getTodayKey();
   const { streak, multiplier } = computeMomentum();
-  const tagXpMap = computeTagXpMap();
-
-  const totalDiscoveredCount = Object.keys(discoveredRelics).length;
-  const totalOwnedRelicsCount = Object.values(relicInventory).reduce(
-    (a, b) => a + b,
+  const totalOwnedNonUltCount = RELICS_CATALOG.reduce(
+    (sum, r) => sum + (relicInventory[r.id] || 0),
     0
   );
+  const totalOwnedAllCount =
+    totalOwnedNonUltCount +
+    (ultimatesUnlocked.includes(ULTIMATE_RELIC_S1.id) ? 1 : 0);
 
-  const renderRelicDisplayIcon = (relic) => relic.emojiIcon || relic.icon;
+  const purseAvgLabel = () => {
+    if (drawTokens.length === 0) return '';
+    if (drawTokens.length === 1 && drawTokens[0].isFirstGift) return '100%';
+    const avg =
+      drawTokens.reduce((sum, t) => sum + t.chance, 0) / drawTokens.length;
+    return `moy. ${formatPct(avg)}`;
+  };
+
+  const getSquareDims = (targetDays) => {
+    if (targetDays <= 30) return { size: 11, gap: 4, radius: 3 };
+    if (targetDays <= 60) return { size: 8, gap: 3, radius: 2 };
+    if (targetDays <= 120) return { size: 7, gap: 2.5, radius: 2 };
+    return { size: 6, gap: 2, radius: 1.5 };
+  };
 
   const renderCureCard = (cure, isCompletedView = false) => {
     const tag = getTagObj(cure.tagId);
@@ -1195,8 +1786,7 @@ export default function App() {
     const pct = Math.min(100, Math.round((doneCount / cure.targetDays) * 100));
     const isTodayDone = cure.logs.some((l) => l.date === todayKey);
     const totalUnits = cure.logs.reduce((acc, l) => acc + (l.value || 0), 0);
-    const previewBlocks = Math.min(cure.targetDays, 30);
-    const dropInfo = getCureDropInfo(cure);
+    const dims = getSquareDims(cure.targetDays);
 
     return (
       <View
@@ -1215,12 +1805,18 @@ export default function App() {
             <Text style={styles.modePill}>
               {cure.mode === 'rpg' ? 'RPG' : 'Simple'}
             </Text>
-            {isCompletedView && <Text style={styles.trophyPill}>🏆 Accomplie</Text>}
+            {isCompletedView && (
+              <Text style={styles.trophyPill}>🏆 Accomplie</Text>
+            )}
           </View>
 
           <TouchableOpacity
             style={styles.dotsBtn}
-            onPress={() => setMenuCureId(cure.id)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={() => {
+              setConfirmAbandonMode(false);
+              setMenuCureId(cure.id);
+            }}
           >
             <Text style={styles.dotsText}>•••</Text>
           </TouchableOpacity>
@@ -1239,78 +1835,57 @@ export default function App() {
           )}
         </View>
 
-        <View style={styles.barTrack}>
-          <View
-            style={[
-              styles.barFill,
-              { width: `${pct}%`, backgroundColor: tag.color },
-            ]}
-          />
-        </View>
-
-        <View style={styles.miniGrid}>
-          {Array.from({ length: previewBlocks }, (_, i) => {
+        {/* Grille de petits carrés uniquement (pas de barre en doublon, pas de +70) */}
+        <View style={[styles.miniGrid, { gap: dims.gap }]}>
+          {Array.from({ length: cure.targetDays }, (_, i) => {
             const filled = i < doneCount;
             return (
               <View
                 key={i}
-                style={[
-                  styles.miniBlock,
-                  filled && { backgroundColor: tag.color, borderColor: tag.color },
-                ]}
+                style={{
+                  width: dims.size,
+                  height: dims.size,
+                  borderRadius: dims.radius,
+                  backgroundColor: filled ? tag.color : '#252A36',
+                  borderWidth: 1,
+                  borderColor: filled ? tag.color : '#323848',
+                }}
               />
             );
           })}
-          {cure.targetDays > 30 && (
-            <Text style={styles.moreBlocksText}>+{cure.targetDays - 30}</Text>
-          )}
         </View>
 
         {!isCompletedView ? (
-          <View>
-            {!isTodayDone && (
-              <View style={styles.oddsBadgeRow}>
-                <Text
-                  style={[
-                    styles.oddsBadgeText,
-                    dropInfo.isGuaranteedFinal && { color: '#FACC15' },
-                    dropInfo.chance >= 35 &&
-                      !dropInfo.isGuaranteedFinal && { color: '#FDBA74' },
-                  ]}
-                >
-                  {dropInfo.label}
-                </Text>
-              </View>
-            )}
-
-            <TouchableOpacity
+          <TouchableOpacity
+            style={[
+              styles.validateBtn,
+              { backgroundColor: isTodayDone ? '#1F2937' : tag.color },
+              isTodayDone && { borderWidth: 1, borderColor: tag.color },
+            ]}
+            onPress={() => handlePressValidate(cure)}
+          >
+            <Text
               style={[
-                styles.validateBtn,
-                { backgroundColor: isTodayDone ? '#1F2937' : tag.color },
-                isTodayDone && { borderWidth: 1, borderColor: tag.color },
+                styles.validateBtnText,
+                !isTodayDone && { color: '#0B0D11' },
+                isTodayDone && { color: tag.color },
               ]}
-              onPress={() => handlePressValidate(cure)}
             >
-              <Text
-                style={[
-                  styles.validateBtnText,
-                  !isTodayDone && { color: '#0B0D11' },
-                  isTodayDone && { color: tag.color },
-                ]}
-              >
-                {isTodayDone
-                  ? 'Validé aujourd’hui ✓ • Journal & Récompense'
-                  : cure.trackingType === 'numeric'
-                  ? `Saisir aujourd'hui (${cure.unit})`
-                  : 'J’ai tenu aujourd’hui'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+              {isTodayDone
+                ? 'Validé ✓ · Note'
+                : cure.trackingType === 'numeric'
+                ? `Saisir (${cure.unit})`
+                : 'Valider'}
+            </Text>
+          </TouchableOpacity>
         ) : (
           <View style={styles.completedActionsRow}>
             <TouchableOpacity
               style={[styles.smallActionBtn, { borderColor: tag.color }]}
-              onPress={() => setBilanCureId(cure.id)}
+              onPress={() => {
+                setBilanDroppedRelic(null);
+                setBilanCureId(cure.id);
+              }}
             >
               <Text style={[styles.smallActionText, { color: tag.color }]}>
                 Carte Bilan
@@ -1321,7 +1896,7 @@ export default function App() {
               style={styles.smallActionBtn}
               onPress={() => handleExportJournalEmail(cure)}
             >
-              <Text style={styles.smallActionText}>✉️ Journal par email</Text>
+              <Text style={styles.smallActionText}>✉️ Log par email</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -1329,331 +1904,448 @@ export default function App() {
     );
   };
 
-  // ========================
-  // ÉCRAN : NOUVELLE CURE
-  // ========================
-  if (screen === 'create') {
-    const selectedFormTag = getTagObj(formTagId);
+  const renderPurseBanner = () => {
+    const hasClaimable = claimableTokens.length > 0;
+    const firstGiftClaimable = claimableTokens.some((t) => t.isFirstGift);
+    const hasDrawTokens = drawTokens.length > 0;
+    const onlyFirstGiftInPurse =
+      drawTokens.length === 1 && drawTokens[0].isFirstGift;
 
     return (
-      <ScrollView contentContainerStyle={styles.container}>
-        <StatusBar barStyle="light-content" backgroundColor="#0F1115" />
-        <TouchableOpacity onPress={() => setScreen('home')} style={styles.backBtn}>
-          <Text style={styles.backBtnText}>← Retour au cockpit</Text>
-        </TouchableOpacity>
-
-        <Text style={styles.brand}>BARRE HAUTE</Text>
-        <Text style={styles.heading}>
-          Nouvelle cure ({activeCures.length}/{MAX_ACTIVE_CURES})
-        </Text>
-
-        <View style={styles.modeSwitchRow}>
-          {[
-            { id: 'simple', label: 'Mode Simple', sub: '7j ou 30j • 1 tap' },
-            { id: 'rpg', label: 'Mode RPG', sub: 'Durée & unité libres' },
-          ].map((m) => (
-            <TouchableOpacity
-              key={m.id}
-              style={[
-                styles.modeCard,
-                formMode === m.id && styles.modeCardActive,
-              ]}
-              onPress={() => setFormMode(m.id)}
-            >
-              <Text
-                style={[
-                  styles.modeCardTitle,
-                  formMode === m.id && { color: '#F97316' },
-                ]}
-              >
-                {m.label}
-              </Text>
-              <Text style={styles.modeCardSub}>{m.sub}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.label}>1. Ton engagement</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Ex. Lire, Sport, Zéro énervement..."
-            placeholderTextColor="#6B7280"
-            value={formTitle}
-            onChangeText={setFormTitle}
-          />
-
-          <Text style={styles.label}>2. Attribut de personnage</Text>
-          <View style={styles.tagSelectGrid}>
-            {TAGS.map((t) => {
-              const active = formTagId === t.id;
-              return (
-                <TouchableOpacity
-                  key={t.id}
-                  style={[
-                    styles.tagSelectChip,
-                    active && { borderColor: t.color, backgroundColor: t.bgTint },
-                  ]}
-                  onPress={() => setFormTagId(t.id)}
-                >
-                  <Text style={styles.tagSelectIcon}>{t.icon}</Text>
-                  <Text
-                    style={[
-                      styles.tagSelectLabel,
-                      active && { color: t.color, fontWeight: '800' },
-                    ]}
-                  >
-                    {t.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          <View
-            style={[
-              styles.tagDescBox,
-              {
-                borderColor: selectedFormTag.color,
-                backgroundColor: selectedFormTag.bgTint,
-              },
-            ]}
-          >
-            <Text style={[styles.tagDescText, { color: '#F3F4F6' }]}>
-              {selectedFormTag.icon}{' '}
-              <Text style={{ fontWeight: '800' }}>{selectedFormTag.label} :</Text>{' '}
-              {selectedFormTag.description}
+      <View style={styles.sanctuaryCard}>
+        <TouchableOpacity
+          style={styles.sanctuaryTopRow}
+          onPress={() => setScreen('relics')}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.sanctuaryBannerTitle}>
+              🏛️ Reliques & Chroniques
+            </Text>
+            <Text style={styles.sanctuaryBannerSub}>
+              {totalOwnedAllCount > 0
+                ? `${totalOwnedAllCount} en vitrine${
+                    unlockedChapters.length > 0
+                      ? ` · ${unlockedChapters.length} chapitre${
+                          unlockedChapters.length > 1 ? 's' : ''
+                        }`
+                      : ''
+                  }`
+                : 'Explorer ta collection'}
             </Text>
           </View>
+          <Text style={styles.sanctuaryBannerArrow}>Ouvrir →</Text>
+        </TouchableOpacity>
 
-          <Text style={styles.label}>3. Durée cible (jours validés)</Text>
-          {formMode === 'simple' ? (
-            <View style={styles.row}>
-              {[7, 30].map((d) => (
-                <TouchableOpacity
-                  key={d}
-                  style={[
-                    styles.choiceBtn,
-                    formSimpleDays === d && styles.choiceBtnActive,
-                  ]}
-                  onPress={() => setFormSimpleDays(d)}
-                >
-                  <Text
-                    style={[
-                      styles.choiceText,
-                      formSimpleDays === d && styles.choiceTextActive,
-                    ]}
-                  >
-                    {d} jours
-                  </Text>
-                  <Text style={styles.choiceSubHint}>
-                    {d === 7 ? 'Relique Commune garantie' : 'Relique Épique garantie'}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          ) : (
-            <View>
-              <TextInput
-                style={styles.input}
-                keyboardType="numeric"
-                placeholder="Nombre de jours (ex. 14, 30, 60, 100)"
-                placeholderTextColor="#6B7280"
-                value={formCustomDays}
-                onChangeText={setFormCustomDays}
-              />
-              <View style={styles.quickChipsRow}>
-                {['7', '14', '21', '30', '60', '100'].map((preset) => (
-                  <TouchableOpacity
-                    key={preset}
-                    style={styles.quickChip}
-                    onPress={() => setFormCustomDays(preset)}
-                  >
-                    <Text style={styles.quickChipText}>{preset}j</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-              <Text style={styles.relicRuleHint}>
-                🏆 Fin de cure garantie dès 7j : 7–13j (Commune) • 14–29j (Rare) • 30–59j (Épique) • 60j+ (Légendaire)
+        {hasClaimable && (
+          <Animated.View style={{ transform: [{ scale: claimPulse }] }}>
+            <TouchableOpacity
+              style={styles.claimBtn}
+              onPress={handleClaimBoostedTokens}
+            >
+              <Text style={styles.claimBtnText}>
+                {firstGiftClaimable && claimableTokens.length === 1
+                  ? '🎁 Réclamer · 100%'
+                  : `🎁 Réclamer (${claimableTokens.length} jeton${
+                      claimableTokens.length > 1 ? 's' : ''
+                    } boosté${claimableTokens.length > 1 ? 's' : ''})`}
               </Text>
+            </TouchableOpacity>
+          </Animated.View>
+        )}
 
-              <Text style={styles.label}>4. Type de validation quotidienne</Text>
-              <View style={styles.row}>
-                {[
-                  { id: 'check', label: 'Case simple' },
-                  { id: 'numeric', label: 'Saisie chiffrée' },
-                ].map((tp) => (
-                  <TouchableOpacity
-                    key={tp.id}
-                    style={[
-                      styles.choiceBtn,
-                      formTrackingType === tp.id && styles.choiceBtnActive,
-                    ]}
-                    onPress={() => setFormTrackingType(tp.id)}
-                  >
-                    <Text
-                      style={[
-                        styles.choiceText,
-                        formTrackingType === tp.id && styles.choiceTextActive,
-                      ]}
-                    >
-                      {tp.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+        <View style={styles.purseRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.purseTitle}>
+              {hasDrawTokens
+                ? `${drawTokens.length} jeton${
+                    drawTokens.length > 1 ? 's' : ''
+                  } · ${purseAvgLabel()}`
+                : '0 jeton en réserve'}
+            </Text>
+            {hasDrawTokens &&
+              !onlyFirstGiftInPurse &&
+              drawTokens.some((t) => t.isBoosted) && (
+                <Text style={styles.purseBoostHint}>
+                  Dont {drawTokens.filter((t) => t.isBoosted).length} boosté(s)
+                </Text>
+              )}
+          </View>
 
-              {formTrackingType === 'numeric' && (
-                <View>
-                  <Text style={styles.label}>Unité de mesure (texte libre)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Ex. pages, chapitres, reps, pas, minutes..."
-                    placeholderTextColor="#6B7280"
-                    value={formUnit}
-                    onChangeText={setFormUnit}
-                  />
-                </View>
+          {hasDrawTokens && (
+            <View style={styles.purseBtns}>
+              <TouchableOpacity
+                style={[
+                  styles.drawActionBtn,
+                  onlyFirstGiftInPurse && { backgroundColor: '#F97316' },
+                ]}
+                onPress={() => handleDrawTokens('one')}
+              >
+                <Text
+                  style={[
+                    styles.drawActionText,
+                    onlyFirstGiftInPurse && { color: '#0B0D11' },
+                  ]}
+                >
+                  {onlyFirstGiftInPurse ? 'Tirer (100%)' : 'Tirer ×1'}
+                </Text>
+              </TouchableOpacity>
+              {drawTokens.length >= 2 && (
+                <TouchableOpacity
+                  style={styles.drawActionBtnAll}
+                  onPress={() => handleDrawTokens('all')}
+                >
+                  <Text style={styles.drawActionAllText}>Tout lancer</Text>
+                </TouchableOpacity>
               )}
             </View>
           )}
         </View>
-
-        <TouchableOpacity style={styles.primaryBtn} onPress={handleCreateCure}>
-          <Text style={styles.primaryBtnText}>Lancer cette cure</Text>
-        </TouchableOpacity>
-      </ScrollView>
+      </View>
     );
-  }
+  };
 
-  // ========================
-  // ÉCRAN : PAGE D'UN TAG
-  // ========================
-  if (screen === 'tag') {
-    const tag = getTagObj(selectedTagId);
-    const totalXp = tagXpMap[tag.id] || 0;
-    const level = Math.floor(totalXp / 100) + 1;
-    const levelPct = totalXp % 100;
+  // Données résolues pour les modales partagées
+  const menuCure = cures.find((c) => c.id === menuCureId);
+  const bilanCure = cures.find((c) => c.id === bilanCureId);
+  const numericCure = cures.find((c) => c.id === numericModalCureId);
+  const journalCure = journalModalState
+    ? cures.find((c) => c.id === journalModalState.cureId)
+    : null;
+  const journalLog =
+    journalCure && journalModalState
+      ? journalCure.logs.find((l) => l.date === journalModalState.date)
+      : null;
 
-    const tagActiveCures = cures.filter(
-      (c) => c.tagId === tag.id && c.status === 'active'
-    );
-    const tagCompletedCures = cures.filter(
-      (c) => c.tagId === tag.id && c.status === 'completed'
-    );
+  const tradableRelics = RELICS_CATALOG.filter(
+    (r) =>
+      (relicInventory[r.id] || 0) > 0 && RARITY_META[r.rarity].barterValue > 0
+  );
+  const selectedPts = computeSelectedBarterPoints();
 
-    return (
-      <ScrollView contentContainerStyle={styles.container}>
-        <StatusBar barStyle="light-content" backgroundColor="#0F1115" />
-        <TouchableOpacity onPress={() => setScreen('home')} style={styles.backBtn}>
-          <Text style={styles.backBtnText}>← Retour au cockpit</Text>
-        </TouchableOpacity>
-
-        <View
-          style={[
-            styles.tagHeroCard,
-            { borderColor: tag.color, backgroundColor: tag.bgTint },
-          ]}
+  const renderScreenContent = () => {
+    // ========================
+    // ÉCRAN : NOUVELLE CURE
+    // ========================
+    if (screen === 'create') {
+      const selectedFormTag = getTagObj(formTagId);
+      return (
+        <ScrollView
+          contentContainerStyle={styles.container}
+          keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.tagHeroTop}>
-            <Text style={styles.tagHeroIcon}>{tag.icon}</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.tagHeroTitle, { color: tag.color }]}>
-                {tag.label}
-              </Text>
-              <Text style={styles.tagHeroLevel}>
-                Niveau {level} • {totalXp} XP cumulés
-              </Text>
-            </View>
+          <TouchableOpacity onPress={handleLeaveCreate} style={styles.backBtn}>
+            <Text style={styles.backBtnText}>← Retour</Text>
+          </TouchableOpacity>
+
+          <Text style={styles.brand}>BARRE HAUTE</Text>
+          <Text style={styles.heading}>
+            Nouvelle cure ({activeCures.length}/{MAX_ACTIVE_CURES})
+          </Text>
+
+          <View style={styles.modeSwitchRow}>
+            {[
+              { id: 'simple', label: 'Mode Simple', sub: '7j ou 30j' },
+              { id: 'rpg', label: 'Mode RPG', sub: 'Durée & unité libres' },
+            ].map((m) => (
+              <TouchableOpacity
+                key={m.id}
+                style={[
+                  styles.modeCard,
+                  formMode === m.id && styles.modeCardActive,
+                ]}
+                onPress={() => setFormMode(m.id)}
+              >
+                <Text
+                  style={[
+                    styles.modeCardTitle,
+                    formMode === m.id && { color: '#F97316' },
+                  ]}
+                >
+                  {m.label}
+                </Text>
+                <Text style={styles.modeCardSub}>{m.sub}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
 
-          <Text style={styles.tagHeroDesc}>{tag.description}</Text>
+          <View style={styles.card}>
+            <Text style={styles.label}>1. Ton engagement</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Ex. Lire, Sport, Zéro énervement..."
+              placeholderTextColor="#6B7280"
+              value={formTitle}
+              onChangeText={setFormTitle}
+            />
 
-          <View style={styles.barTrack}>
+            <Text style={styles.label}>2. Attribut</Text>
+            <View style={styles.tagSelectGrid}>
+              {TAGS.map((t) => {
+                const active = formTagId === t.id;
+                return (
+                  <TouchableOpacity
+                    key={t.id}
+                    style={[
+                      styles.tagSelectChip,
+                      active && {
+                        borderColor: t.color,
+                        backgroundColor: t.bgTint,
+                      },
+                    ]}
+                    onPress={() => setFormTagId(t.id)}
+                  >
+                    <Text style={styles.tagSelectIcon}>{t.icon}</Text>
+                    <Text
+                      style={[
+                        styles.tagSelectLabel,
+                        active && { color: t.color, fontWeight: '800' },
+                      ]}
+                    >
+                      {t.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
             <View
               style={[
-                styles.barFill,
-                { width: `${levelPct}%`, backgroundColor: tag.color },
+                styles.tagDescBox,
+                {
+                  borderColor: selectedFormTag.color,
+                  backgroundColor: selectedFormTag.bgTint,
+                },
               ]}
-            />
+            >
+              <Text style={[styles.tagDescText, { color: '#F3F4F6' }]}>
+                {selectedFormTag.icon}{' '}
+                <Text style={{ fontWeight: '800' }}>
+                  {selectedFormTag.label} :
+                </Text>{' '}
+                {selectedFormTag.description}
+              </Text>
+            </View>
+
+            <Text style={styles.label}>3. Durée cible</Text>
+            {formMode === 'simple' ? (
+              <View style={styles.row}>
+                {[7, 30].map((d) => (
+                  <TouchableOpacity
+                    key={d}
+                    style={[
+                      styles.choiceBtn,
+                      formSimpleDays === d && styles.choiceBtnActive,
+                    ]}
+                    onPress={() => setFormSimpleDays(d)}
+                  >
+                    <Text
+                      style={[
+                        styles.choiceText,
+                        formSimpleDays === d && styles.choiceTextActive,
+                      ]}
+                    >
+                      {d} jours
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : (
+              <View>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  placeholder="Ex. 14, 30, 60, 100"
+                  placeholderTextColor="#6B7280"
+                  value={formCustomDays}
+                  onChangeText={setFormCustomDays}
+                />
+                <View style={styles.quickChipsRow}>
+                  {['7', '14', '21', '30', '60', '100'].map((preset) => (
+                    <TouchableOpacity
+                      key={preset}
+                      style={styles.quickChip}
+                      onPress={() => setFormCustomDays(preset)}
+                    >
+                      <Text style={styles.quickChipText}>{preset}j</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <Text style={styles.label}>4. Validation quotidienne</Text>
+                <View style={styles.row}>
+                  {[
+                    { id: 'check', label: 'Case simple' },
+                    { id: 'numeric', label: 'Saisie chiffrée' },
+                  ].map((tp) => (
+                    <TouchableOpacity
+                      key={tp.id}
+                      style={[
+                        styles.choiceBtn,
+                        formTrackingType === tp.id && styles.choiceBtnActive,
+                      ]}
+                      onPress={() => setFormTrackingType(tp.id)}
+                    >
+                      <Text
+                        style={[
+                          styles.choiceText,
+                          formTrackingType === tp.id && styles.choiceTextActive,
+                        ]}
+                      >
+                        {tp.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {formTrackingType === 'numeric' && (
+                  <View>
+                    <Text style={styles.label}>Unité de mesure</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ex. pages, chapitres, reps, pas..."
+                      placeholderTextColor="#6B7280"
+                      value={formUnit}
+                      onChangeText={setFormUnit}
+                    />
+                  </View>
+                )}
+              </View>
+            )}
           </View>
-        </View>
 
-        <Text style={styles.sectionTitle}>
-          Cures en cours ({tagActiveCures.length})
-        </Text>
-        {tagActiveCures.length === 0 ? (
-          <Text style={styles.emptyHint}>
-            Aucune cure active dans cet attribut pour le moment.
-          </Text>
-        ) : (
-          tagActiveCures.map((c) => renderCureCard(c, false))
-        )}
+          <TouchableOpacity style={styles.primaryBtn} onPress={handleCreateCure}>
+            <Text style={styles.primaryBtnText}>Lancer cette cure</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      );
+    }
 
-        <Text style={[styles.sectionTitle, { marginTop: 22 }]}>
-          Salle des trophées — Accomplies 🏆 ({tagCompletedCures.length})
-        </Text>
-        {tagCompletedCures.length === 0 ? (
-          <Text style={styles.emptyHint}>
-            Tes cures terminées à 100 % viendront se ranger ici avec leur trophée et leur journal exportable.
-          </Text>
-        ) : (
-          tagCompletedCures.map((c) => renderCureCard(c, true))
-        )}
-      </ScrollView>
-    );
-  }
+    // ========================
+    // ÉCRAN : PAGE D'UN TAG
+    // ========================
+    if (screen === 'tag') {
+      const tag = getTagObj(selectedTagId);
+      const totalXp = tagXpMap[tag.id] || 0;
+      const level = Math.floor(totalXp / 100);
+      const levelPct = totalXp % 100;
+      const pastXp = archivedXp[tag.id] || 0;
 
-  // ============================================
-  // ÉCRAN : GALERIE DES RELIQUES & LORE (TROC)
-  // ============================================
-  if (screen === 'relics') {
-    const filteredRelics =
-      galleryTagFilter === 'all'
-        ? RELICS_CATALOG
-        : RELICS_CATALOG.filter((r) => r.tagId === galleryTagFilter);
+      const tagActiveCures = cures.filter(
+        (c) => c.tagId === tag.id && c.status === 'active'
+      );
+      const tagCompletedCures = cures.filter(
+        (c) => c.tagId === tag.id && c.status === 'completed'
+      );
 
-    const tradableRelics = RELICS_CATALOG.filter(
-      (r) =>
-        (relicInventory[r.id] || 0) > 0 &&
-        RARITY_META[r.rarity].barterValue > 0
-    );
-
-    const selectedPts = computeSelectedBarterPoints();
-
-    return (
-      <View style={{ flex: 1, backgroundColor: '#0F1115' }}>
-        <StatusBar barStyle="light-content" backgroundColor="#0F1115" />
+      return (
         <ScrollView contentContainerStyle={styles.container}>
           <TouchableOpacity
             onPress={() => setScreen('home')}
             style={styles.backBtn}
           >
-            <Text style={styles.backBtnText}>← Retour au cockpit</Text>
+            <Text style={styles.backBtnText}>← Retour</Text>
           </TouchableOpacity>
 
-          <Text style={styles.brand}>SANCTUAIRE & ARCHIVES</Text>
-          <Text style={styles.heading}>Reliques & Chroniques</Text>
+          <View
+            style={[
+              styles.tagHeroCard,
+              { borderColor: tag.color, backgroundColor: tag.bgTint },
+            ]}
+          >
+            <View style={styles.tagHeroTop}>
+              <Text style={styles.tagHeroIcon}>{tag.icon}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.tagHeroTitle, { color: tag.color }]}>
+                  {tag.label}
+                </Text>
+                <Text style={styles.tagHeroLevel}>
+                  Niveau {level} • {totalXp} XP
+                </Text>
+              </View>
+            </View>
 
-          <View style={styles.sanctuaryStatsRow}>
-            <View style={styles.sanctuaryStatBox}>
-              <Text style={styles.sanctuaryStatNum}>
-                {totalDiscoveredCount} / {RELICS_CATALOG.length}
-              </Text>
-              <Text style={styles.sanctuaryStatLbl}>Reliques découvertes</Text>
-            </View>
-            <View style={styles.sanctuaryStatBox}>
-              <Text style={styles.sanctuaryStatNum}>{totalOwnedRelicsCount}</Text>
-              <Text style={styles.sanctuaryStatLbl}>En vitrine (dispo)</Text>
-            </View>
-            <View style={styles.sanctuaryStatBox}>
-              <Text style={[styles.sanctuaryStatNum, { color: '#F97316' }]}>
-                {unlockedChapters.length} / {LORE_CHAPTERS.length}
-              </Text>
-              <Text style={styles.sanctuaryStatLbl}>Chapitres lus</Text>
+            <Text style={styles.tagHeroDesc}>{tag.description}</Text>
+
+            <View style={styles.barTrack}>
+              <View
+                style={[
+                  styles.barFill,
+                  { width: `${levelPct}%`, backgroundColor: tag.color },
+                ]}
+              />
             </View>
           </View>
 
-          {/* Onglets Galerie / Lore */}
+          <Text style={styles.sectionTitle}>
+            Cures en cours ({tagActiveCures.length})
+          </Text>
+          {tagActiveCures.length === 0 ? (
+            <Text style={styles.emptyHint}>Aucune cure active ici.</Text>
+          ) : (
+            tagActiveCures.map((c) => renderCureCard(c, false))
+          )}
+
+          <Text style={[styles.sectionTitle, { marginTop: 18 }]}>
+            Accomplies 🏆 ({tagCompletedCures.length})
+          </Text>
+          {tagCompletedCures.length === 0 ? (
+            <Text style={styles.emptyHint}>Aucune cure terminée ici.</Text>
+          ) : (
+            tagCompletedCures.map((c) => renderCureCard(c, true))
+          )}
+
+          {pastXp > 0 && (
+            <View style={styles.pastEffortsRow}>
+              <Text style={styles.pastEffortsLabel}>
+                Souvenir d'efforts passés
+              </Text>
+              <Text style={[styles.pastEffortsXp, { color: tag.color }]}>
+                {pastXp} XP
+              </Text>
+            </View>
+          )}
+        </ScrollView>
+      );
+    }
+
+    // ============================================
+    // ÉCRAN : GALERIE DES RELIQUES & CHRONIQUES
+    // ============================================
+    if (screen === 'relics') {
+      const hasUltimateS1 = ultimatesUnlocked.includes(ULTIMATE_RELIC_S1.id);
+      const discoveredOnAll = RELICS_CATALOG.filter(
+        (r) => !!discoveredRelics[r.id]
+      ).sort((a, b) => {
+        const oa = relicInventory[a.id] || 0;
+        const ob = relicInventory[b.id] || 0;
+        if (oa > 0 && ob === 0) return -1;
+        if (ob > 0 && oa === 0) return 1;
+        return 0;
+      });
+
+      const listForAll = hasUltimateS1
+        ? [ULTIMATE_RELIC_S1, ...discoveredOnAll]
+        : discoveredOnAll;
+
+      const listToShow =
+        galleryTagFilter === 'all'
+          ? listForAll
+          : RELICS_CATALOG.filter((r) => r.tagId === galleryTagFilter);
+
+      return (
+        <ScrollView contentContainerStyle={styles.container}>
+          <TouchableOpacity
+            onPress={() => setScreen('home')}
+            style={styles.backBtn}
+          >
+            <Text style={styles.backBtnText}>← Retour</Text>
+          </TouchableOpacity>
+
+          <Text style={styles.brand}>SANCTUAIRE</Text>
+          <Text style={styles.heading}>Reliques & Chroniques</Text>
+
+          {renderPurseBanner()}
+
+          {/* Onglets Galerie / Chroniques sans compteurs spoilers */}
           <View style={styles.modeSwitchRow}>
             <TouchableOpacity
               style={[
@@ -1668,9 +2360,9 @@ export default function App() {
                   relicsTab === 'gallery' && { color: '#F97316' },
                 ]}
               >
-                🏛️ Galerie ({totalDiscoveredCount}/25)
+                🏛️ Galerie
               </Text>
-              <Text style={styles.modeCardSub}>Ta collection littéraire</Text>
+              <Text style={styles.modeCardSub}>Ta collection</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -1686,15 +2378,14 @@ export default function App() {
                   relicsTab === 'lore' && { color: '#F97316' },
                 ]}
               >
-                📖 Lore & Troc ({unlockedChapters.length}/10)
+                📖 Chroniques
               </Text>
-              <Text style={styles.modeCardSub}>Échange tes reliques</Text>
+              <Text style={styles.modeCardSub}>Troc & récit</Text>
             </TouchableOpacity>
           </View>
 
           {relicsTab === 'gallery' ? (
             <View>
-              {/* Filtre par attribut */}
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -1714,7 +2405,7 @@ export default function App() {
                         galleryTagFilter === 'all' && { color: '#F97316' },
                       ]}
                     >
-                      Toutes (25)
+                      Tout
                     </Text>
                   </TouchableOpacity>
                   {TAGS.map((t) => (
@@ -1742,89 +2433,102 @@ export default function App() {
                 </View>
               </ScrollView>
 
-              {filteredRelics.map((relic) => {
-                const ownedQty = relicInventory[relic.id] || 0;
-                const isDiscovered = !!discoveredRelics[relic.id];
-                const rarity = RARITY_META[relic.rarity];
-                const tag = getTagObj(relic.tagId);
+              {galleryTagFilter === 'all' && listToShow.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptySub}>
+                    Aucune relique révélée pour l'instant. Utilise tes jetons ou
+                    parcours les onglets par attribut.
+                  </Text>
+                </View>
+              ) : (
+                listToShow.map((relic) => {
+                  const isUltimate = relic.rarity === 'ultime';
+                  const ownedQty = isUltimate
+                    ? 1
+                    : relicInventory[relic.id] || 0;
+                  const isDiscovered =
+                    isUltimate || !!discoveredRelics[relic.id];
+                  const rarity = RARITY_META[relic.rarity];
+                  const tag = isUltimate ? null : getTagObj(relic.tagId);
 
-                if (!isDiscovered) {
-                  return (
-                    <View key={relic.id} style={styles.relicCardLocked}>
-                      <View style={styles.relicCardTop}>
-                        <Text style={styles.relicLockedIcon}>🔒</Text>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.relicLockedTitle}>
-                            Relique inconnue
-                          </Text>
-                          <Text style={styles.relicLockedMeta}>
-                            {tag.icon} {tag.label} •{' '}
-                            <Text style={{ color: rarity.color }}>
-                              {rarity.label}
+                  if (!isDiscovered) {
+                    return (
+                      <View key={relic.id} style={styles.relicCardLocked}>
+                        <View style={styles.relicCardTop}>
+                          <Text style={styles.relicLockedIcon}>🔒</Text>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.relicLockedTitle}>???</Text>
+                            <Text style={styles.relicLockedMeta}>
+                              {tag?.icon} {tag?.label}
                             </Text>
-                          </Text>
+                          </View>
                         </View>
                       </View>
+                    );
+                  }
+
+                  return (
+                    <View
+                      key={relic.id}
+                      style={[
+                        styles.relicCard,
+                        {
+                          borderColor: rarity.color,
+                          backgroundColor: rarity.bg,
+                          borderWidth: isUltimate ? 2 : 1,
+                          opacity: ownedQty > 0 ? 1 : 0.7,
+                        },
+                      ]}
+                    >
+                      <View style={styles.relicCardTop}>
+                        <Text style={styles.relicIcon}>{relic.icon}</Text>
+                        <View style={{ flex: 1 }}>
+                          <View style={styles.relicBadgeRow}>
+                            <Text
+                              style={[
+                                styles.relicRarityBadge,
+                                { color: rarity.color },
+                              ]}
+                            >
+                              {rarity.label.toUpperCase()}
+                            </Text>
+                            {tag && (
+                              <Text style={styles.relicTagMini}>
+                                {tag.icon} {tag.label}
+                              </Text>
+                            )}
+                            {isUltimate ? (
+                              <Text style={styles.relicQtyBadge}>À vie</Text>
+                            ) : ownedQty > 0 ? (
+                              <Text style={styles.relicQtyBadge}>
+                                ×{ownedQty}
+                              </Text>
+                            ) : (
+                              <Text style={styles.relicTradedBadge}>
+                                Troquée
+                              </Text>
+                            )}
+                          </View>
+                          <Text style={styles.relicName}>{relic.name}</Text>
+                          <Text style={styles.relicSource}>{relic.source}</Text>
+                        </View>
+                      </View>
+
+                      <Text style={styles.relicDesc}>{relic.description}</Text>
+
+                      <Text style={styles.relicBarterFoot}>
+                        {rarity.barterValue > 0
+                          ? `Troc : ${rarity.barterValue} pt${
+                              rarity.barterValue > 1 ? 's' : ''
+                            }`
+                          : isUltimate
+                          ? 'Relique ultime — non troquable'
+                          : 'Protégée — non troquable'}
+                      </Text>
                     </View>
                   );
-                }
-
-                return (
-                  <View
-                    key={relic.id}
-                    style={[
-                      styles.relicCard,
-                      {
-                        borderColor: rarity.color,
-                        backgroundColor: rarity.bg,
-                        opacity: ownedQty > 0 ? 1 : 0.72,
-                      },
-                    ]}
-                  >
-                    <View style={styles.relicCardTop}>
-                      <Text style={styles.relicIcon}>
-                        {renderRelicDisplayIcon(relic)}
-                      </Text>
-                      <View style={{ flex: 1 }}>
-                        <View style={styles.relicBadgeRow}>
-                          <Text
-                            style={[
-                              styles.relicRarityBadge,
-                              { color: rarity.color },
-                            ]}
-                          >
-                            {rarity.label.toUpperCase()}
-                          </Text>
-                          <Text style={styles.relicTagMini}>
-                            {tag.icon} {tag.label}
-                          </Text>
-                          {ownedQty > 0 ? (
-                            <Text style={styles.relicQtyBadge}>
-                              En vitrine ×{ownedQty}
-                            </Text>
-                          ) : (
-                            <Text style={styles.relicTradedBadge}>
-                              Découverte (Troquée)
-                            </Text>
-                          )}
-                        </View>
-                        <Text style={styles.relicName}>{relic.name}</Text>
-                        <Text style={styles.relicSource}>{relic.source}</Text>
-                      </View>
-                    </View>
-
-                    <Text style={styles.relicDesc}>{relic.description}</Text>
-
-                    <Text style={styles.relicBarterFoot}>
-                      {rarity.barterValue > 0
-                        ? `Valeur de troc : ${rarity.barterValue} pt${
-                            rarity.barterValue > 1 ? 's' : ''
-                          }`
-                        : '👑 Relique Légendaire : protégée (non troquable)'}
-                    </Text>
-                  </View>
-                );
-              })}
+                })
+              )}
             </View>
           ) : (
             <View>
@@ -1833,14 +2537,16 @@ export default function App() {
                   Les Chroniques de la Barre Haute
                 </Text>
                 <Text style={styles.loreIntroSub}>
-                  Troque tes reliques (Commune = 1 pt, Rare = 2 pts, Épique = 4 pts) pour débloquer les 10 chapitres de l'histoire — ou garde toutes tes reliques en collection.
+                  Troque tes reliques (Commune = 1 pt, Rare = 2 pts, Épique = 4
+                  pts) pour révéler la suite — ou conserve-les en vitrine.
                 </Text>
               </View>
 
               {LORE_CHAPTERS.map((chap) => {
                 const isUnlocked = unlockedChapters.includes(chap.number);
                 const prevUnlocked =
-                  chap.number === 1 || unlockedChapters.includes(chap.number - 1);
+                  chap.number === 1 ||
+                  unlockedChapters.includes(chap.number - 1);
 
                 return (
                   <View
@@ -1851,220 +2557,84 @@ export default function App() {
                     ]}
                   >
                     <View style={styles.chapterTopRow}>
-                      <Text style={styles.chapterTitle}>{chap.title}</Text>
+                      <Text style={styles.chapterTitle}>
+                        {isUnlocked || prevUnlocked
+                          ? chap.title
+                          : `Chapitre ${chap.number} — Verrouillé`}
+                      </Text>
                       <Text
                         style={[
                           styles.chapterStatusPill,
                           isUnlocked
                             ? { color: '#10B981', borderColor: '#10B981' }
-                            : { color: '#FDBA74', borderColor: '#F97316' },
+                            : prevUnlocked
+                            ? { color: '#FDBA74', borderColor: '#F97316' }
+                            : { color: '#6B7280', borderColor: '#374151' },
                         ]}
                       >
                         {isUnlocked
-                          ? 'Débloqué ✓'
-                          : `${chap.costPoints} pt${chap.costPoints > 1 ? 's' : ''}`}
+                          ? 'Obtenu ✓'
+                          : prevUnlocked
+                          ? `${chap.costPoints} pt${chap.costPoints > 1 ? 's' : ''}`
+                          : '🔒'}
                       </Text>
                     </View>
 
                     {isUnlocked ? (
                       <TouchableOpacity
-                        style={[styles.validateBtn, { backgroundColor: '#10B981' }]}
+                        style={[
+                          styles.validateBtn,
+                          { backgroundColor: '#10B981' },
+                        ]}
                         onPress={() => setReadingChapter(chap)}
                       >
-                        <Text style={[styles.validateBtnText, { color: '#06281E' }]}>
-                          Lire le chapitre
+                        <Text
+                          style={[styles.validateBtnText, { color: '#06281E' }]}
+                        >
+                          Lire
                         </Text>
                       </TouchableOpacity>
                     ) : prevUnlocked ? (
                       <TouchableOpacity
-                        style={[styles.validateBtn, { backgroundColor: '#F97316' }]}
+                        style={[
+                          styles.validateBtn,
+                          { backgroundColor: '#F97316' },
+                        ]}
                         onPress={() => openBarterForChapter(chap)}
                       >
-                        <Text style={[styles.validateBtnText, { color: '#0B0D11' }]}>
-                          ⚖️ Troquer des reliques ({chap.costPoints} pt
+                        <Text
+                          style={[styles.validateBtnText, { color: '#0B0D11' }]}
+                        >
+                          ⚖️ Troquer ({chap.costPoints} pt
                           {chap.costPoints > 1 ? 's' : ''})
                         </Text>
                       </TouchableOpacity>
-                    ) : (
-                      <Text style={styles.chapterLockedHint}>
-                        🔒 Débloque d'abord le Chapitre {chap.number - 1}
-                      </Text>
-                    )}
+                    ) : null}
                   </View>
                 );
               })}
             </View>
           )}
         </ScrollView>
+      );
+    }
 
-        {/* MODALE : LECTURE D'UN CHAPITRE DE LORE */}
-        <Modal visible={!!readingChapter} transparent animationType="slide">
-          <View style={styles.modalOverlay}>
-            <View style={[styles.modalBox, { maxHeight: '85%' }]}>
-              <Text style={styles.brand}>LES CHRONIQUES DE LA BARRE HAUTE</Text>
-              <Text style={styles.modalTitle}>{readingChapter?.title}</Text>
-              <ScrollView style={{ marginVertical: 12 }}>
-                <Text style={styles.loreBodyText}>{readingChapter?.text}</Text>
-              </ScrollView>
-              <TouchableOpacity
-                style={styles.primaryBtn}
-                onPress={() => setReadingChapter(null)}
-              >
-                <Text style={styles.primaryBtnText}>Fermer le livre</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </Modal>
-
-        {/* MODALE : COMPTOIR DE TROC */}
-        <Modal visible={!!barterChapter} transparent animationType="fade">
-          <View style={styles.modalOverlay}>
-            <View style={[styles.modalBox, { maxHeight: '85%' }]}>
-              <Text style={styles.brand}>COMPTOIR DE TROC</Text>
-              <Text style={styles.modalTitle}>{barterChapter?.title}</Text>
-              <Text style={styles.modalSub}>
-                Sélectionne les reliques à échanger (les Légendaires sont protégées) :
-              </Text>
-
-              <View style={styles.barterMeterBox}>
-                <Text style={styles.barterMeterText}>
-                  Offrande :{' '}
-                  <Text
-                    style={{
-                      color:
-                        selectedPts >= (barterChapter?.costPoints || 0)
-                          ? '#10B981'
-                          : '#F97316',
-                      fontWeight: '900',
-                    }}
-                  >
-                    {selectedPts} / {barterChapter?.costPoints} pt(s)
-                  </Text>
-                </Text>
-              </View>
-
-              <ScrollView style={{ marginVertical: 8 }}>
-                {tradableRelics.length === 0 ? (
-                  <Text style={styles.emptyHint}>
-                    Tu n'as aucune relique troquable en stock pour l'instant. Valide tes cures quotidiennes pour en découvrir !
-                  </Text>
-                ) : (
-                  tradableRelics.map((r) => {
-                    const owned = relicInventory[r.id] || 0;
-                    const chosen = barterSelection[r.id] || 0;
-                    const rar = RARITY_META[r.rarity];
-                    const isLastCopy = owned - chosen === 0;
-
-                    return (
-                      <View key={r.id} style={styles.barterRow}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.barterRelicName}>
-                            {renderRelicDisplayIcon(r)} {r.name}
-                          </Text>
-                          <Text style={styles.barterRelicMeta}>
-                            <Text style={{ color: rar.color }}>{rar.label}</Text> •{' '}
-                            {rar.barterValue} pt(s) • Stock : {owned}
-                            {isLastCopy && chosen > 0 ? ' (dernier exemplaire !)' : ''}
-                          </Text>
-                        </View>
-
-                        <View style={styles.barterControls}>
-                          <TouchableOpacity
-                            style={styles.barterStepBtn}
-                            onPress={() => toggleBarterRelic(r.id, -1)}
-                          >
-                            <Text style={styles.stepText}>-</Text>
-                          </TouchableOpacity>
-                          <Text style={styles.barterQtyText}>{chosen}</Text>
-                          <TouchableOpacity
-                            style={styles.barterStepBtn}
-                            onPress={() => toggleBarterRelic(r.id, 1)}
-                          >
-                            <Text style={styles.stepText}>+</Text>
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                    );
-                  })
-                )}
-              </ScrollView>
-
-              <View style={styles.row}>
-                <TouchableOpacity
-                  style={styles.secondaryBtn}
-                  onPress={() => setBarterChapter(null)}
-                >
-                  <Text style={styles.secondaryBtnText}>Annuler</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.secondaryBtn,
-                    {
-                      backgroundColor:
-                        selectedPts >= (barterChapter?.costPoints || 0)
-                          ? '#F97316'
-                          : '#262B36',
-                      borderColor:
-                        selectedPts >= (barterChapter?.costPoints || 0)
-                          ? '#F97316'
-                          : '#262B36',
-                    },
-                  ]}
-                  onPress={handleConfirmBarter}
-                >
-                  <Text
-                    style={[
-                      styles.secondaryBtnText,
-                      {
-                        color:
-                          selectedPts >= (barterChapter?.costPoints || 0)
-                            ? '#0B0D11'
-                            : '#6B7280',
-                        fontWeight: '800',
-                      },
-                    ]}
-                  >
-                    Confirmer le troc
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </Modal>
-      </View>
-    );
-  }
-
-  // ========================
-  // ÉCRAN : ACCUEIL (COCKPIT)
-  // ========================
-  const menuCure = cures.find((c) => c.id === menuCureId);
-  const bilanCure = cures.find((c) => c.id === bilanCureId);
-  const numericCure = cures.find((c) => c.id === numericModalCureId);
-  const rewardCure = rewardModalState
-    ? cures.find((c) => c.id === rewardModalState.cureId)
-    : null;
-  const rewardLog =
-    rewardCure && rewardModalState
-      ? rewardCure.logs.find((l) => l.date === rewardModalState.date)
-      : null;
-
-  return (
-    <View style={{ flex: 1, backgroundColor: '#0F1115' }}>
-      <StatusBar barStyle="light-content" backgroundColor="#0F1115" />
+    // ========================
+    // ÉCRAN : ACCUEIL (COCKPIT)
+    // ========================
+    return (
       <ScrollView contentContainerStyle={styles.container}>
-        {/* Top Bar */}
         <View style={styles.topBar}>
           <Text style={styles.brand}>BARRE HAUTE</Text>
           <View style={styles.topRightPills}>
             <View style={styles.momentumPill}>
               <Text style={styles.momentumText}>
-                🔥 {streak}j • x{multiplier.toFixed(1)}
+                🔥 {streak}j · x{multiplier.toFixed(1)}
               </Text>
             </View>
             <TouchableOpacity
               style={styles.reminderPill}
-              onPress={() => setReminderModalOpen(true)}
+              onPress={openReminderModal}
             >
               <Text style={styles.reminderPillText}>
                 🔔{' '}
@@ -2073,20 +2643,21 @@ export default function App() {
                   : 'Off'}
               </Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.iconMenuPill}
+              onPress={() => setFaqModalOpen(true)}
+            >
+              <Text style={styles.reminderPillText}>☰</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Carte Personnage (5 colonnes) */}
+        {/* Carte Personnage (5 colonnes, Niv. 0 de départ) */}
         <View style={styles.charCard}>
-          <View style={styles.charCardHeader}>
-            <Text style={styles.charCardTitle}>CARTE PERSONNAGE</Text>
-            <Text style={styles.charCardHint}>Touche un attribut</Text>
-          </View>
-
           <View style={styles.fiveColsRow}>
             {TAGS.map((t) => {
               const xp = tagXpMap[t.id] || 0;
-              const lvl = Math.floor(xp / 100) + 1;
+              const lvl = Math.floor(xp / 100);
               const pct = xp % 100;
 
               return (
@@ -2121,35 +2692,19 @@ export default function App() {
           </View>
         </View>
 
-        {/* Accès rapide Galerie des Reliques & Lore */}
-        <TouchableOpacity
-          style={styles.sanctuaryBanner}
-          onPress={() => setScreen('relics')}
-        >
-          <View>
-            <Text style={styles.sanctuaryBannerTitle}>
-              🏛️ Galerie des Reliques & Lore
-            </Text>
-            <Text style={styles.sanctuaryBannerSub}>
-              {totalDiscoveredCount}/25 reliques • {unlockedChapters.length}/10 chapitres débloqués
-            </Text>
-          </View>
-          <Text style={styles.sanctuaryBannerArrow}>Ouvrir →</Text>
-        </TouchableOpacity>
+        {renderPurseBanner()}
 
-        {/* Liste des cures en cours */}
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>
             Cures en cours ({activeCures.length}/{MAX_ACTIVE_CURES})
           </Text>
-          <Text style={styles.noPunishHint}>Expérience acquise • 0 punition</Text>
         </View>
 
         {activeCures.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>Aucune cure active</Text>
             <Text style={styles.emptySub}>
-              Lance une cure en Mode Simple (7j / 30j) ou Mode RPG pour faire monter tes 5 attributs et récolter des reliques littéraires.
+              Crée ta première cure pour démarrer.
             </Text>
           </View>
         ) : (
@@ -2159,25 +2714,143 @@ export default function App() {
         <TouchableOpacity
           style={[
             styles.primaryBtn,
-            activeCures.length >= MAX_ACTIVE_CURES && { backgroundColor: '#374151' },
+            activeCures.length >= MAX_ACTIVE_CURES && {
+              backgroundColor: '#374151',
+            },
           ]}
           onPress={handleOpenCreateScreen}
         >
           <Text style={styles.primaryBtnText}>
             {activeCures.length >= MAX_ACTIVE_CURES
-              ? `Plafond atteint (${MAX_ACTIVE_CURES}/${MAX_ACTIVE_CURES} cures actives)`
+              ? `Plafond atteint (${MAX_ACTIVE_CURES}/${MAX_ACTIVE_CURES})`
               : '+ Nouvelle cure'}
           </Text>
         </TouchableOpacity>
       </ScrollView>
+    );
+  };
 
-      {/* MODALE : SAISIE CHIFFRÉE (MODE RPG) */}
-      <Modal visible={!!numericCure} transparent animationType="fade">
+  if (!hydrated) {
+    return (
+      <View style={[styles.root, { justifyContent: 'center', alignItems: 'center' }]}>
+        <StatusBar barStyle="light-content" backgroundColor="#0F1115" />
+        <Text style={styles.brand}>BARRE HAUTE</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" backgroundColor="#0F1115" />
+
+      {renderScreenContent()}
+
+      {/* TOAST ANIMÉ GLOBAL */}
+      {toast && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.toastBox,
+            {
+              borderLeftColor: toast.accent,
+              opacity: toastOpacity,
+              transform: [{ translateY: toastY }],
+            },
+          ]}
+        >
+          <Text style={styles.toastText}>{toast.text}</Text>
+        </Animated.View>
+      )}
+
+      {/* MINI-TUTO PREMIÈRE OUVERTURE (2 lignes max) */}
+      <Modal
+        visible={tutorialOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setTutorialOpen(false);
+          persistAll({ tutorialSeen: true });
+        }}
+      >
         <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              setTutorialOpen(false);
+              persistAll({ tutorialSeen: true });
+            }}
+          />
+          <View style={styles.modalBox}>
+            <Text style={styles.brand}>BIENVENUE</Text>
+            <Text style={styles.tutorialText}>
+              Crée une cure et valide-la chaque jour pour gagner de l'XP et des
+              jetons de reliques.{'\n'}Retrouve les règles dans le menu ☰.
+            </Text>
+            <TouchableOpacity
+              style={styles.primaryBtn}
+              onPress={() => {
+                setTutorialOpen(false);
+                persistAll({ tutorialSeen: true });
+                if (activeCures.length === 0) setScreen('create');
+              }}
+            >
+              <Text style={styles.primaryBtnText}>
+                Créer ma première cure
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* MENU / FAQ */}
+      <Modal
+        visible={faqModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFaqModalOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setFaqModalOpen(false)}
+          />
+          <View style={[styles.modalBox, { maxHeight: '85%' }]}>
+            <Text style={styles.brand}>BARRE HAUTE</Text>
+            <Text style={styles.modalTitle}>FAQ</Text>
+            <ScrollView style={{ marginVertical: 8 }}>
+              {FAQ_ITEMS.map((item, idx) => (
+                <View key={idx} style={styles.faqItem}>
+                  <Text style={styles.faqQ}>{item.q}</Text>
+                  <Text style={styles.faqA}>{item.a}</Text>
+                </View>
+              ))}
+            </ScrollView>
+            <TouchableOpacity
+              style={styles.secondaryBtnFull}
+              onPress={() => setFaqModalOpen(false)}
+            >
+              <Text style={styles.secondaryBtnText}>Fermer</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* SAISIE CHIFFRÉE (MODE RPG) */}
+      <Modal
+        visible={!!numericCure}
+        transparent
+        animationType="fade"
+        onRequestClose={handleDismissNumeric}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={handleDismissNumeric}
+          />
           <View style={styles.modalBox}>
             <Text style={styles.modalTitle}>{numericCure?.title}</Text>
             <Text style={styles.modalSub}>
-              Combien de « {numericCure?.unit} » as-tu validés aujourd'hui ?
+              Combien de « {numericCure?.unit} » aujourd'hui ?
             </Text>
             <TextInput
               style={styles.input}
@@ -2191,7 +2864,7 @@ export default function App() {
             <View style={styles.row}>
               <TouchableOpacity
                 style={styles.secondaryBtn}
-                onPress={() => setNumericModalCureId(null)}
+                onPress={handleDismissNumeric}
               >
                 <Text style={styles.secondaryBtnText}>Annuler</Text>
               </TouchableOpacity>
@@ -2216,143 +2889,171 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* MODALE : RÉCOMPENSE DU JOUR, RELIQUE & MICRO-JOURNAL */}
-      <Modal visible={!!rewardCure && !!rewardLog} transparent animationType="slide">
+      {/* MICRO-JOURNAL (optionnel après validation) */}
+      <Modal
+        visible={!!journalCure && !!journalLog}
+        transparent
+        animationType="slide"
+        onRequestClose={handleDismissJournal}
+      >
         <View style={styles.modalOverlay}>
-          <ScrollView contentContainerStyle={styles.modalScrollCenter}>
-            <View style={styles.modalBox}>
-              <Text style={styles.brand}>
-                {rewardModalState?.justCompleted
-                  ? '🏆 CURE ACCOMPLIE À 100 % !'
-                  : '✓ JOURNÉE VALIDÉE'}
-              </Text>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={handleDismissJournal}
+          />
+          <View style={[styles.modalBox, { maxHeight: '85%' }]}>
+            <ScrollView keyboardShouldPersistTaps="handled">
+              <Text style={styles.brand}>NOTE DU JOUR</Text>
               <Text style={styles.modalTitle}>
-                {rewardCure?.title} — Jour {rewardLog?.dayNumber}/
-                {rewardCure?.targetDays}
+                {journalCure?.title} — J{journalLog?.dayNumber}
               </Text>
-              <Text style={styles.xpGainLine}>
-                +{(rewardLog?.xpEarned || 0) + (rewardLog?.bonusXp || 0)} XP gagnés
-                sur {rewardCure ? getTagObj(rewardCure.tagId).label : ''}
-              </Text>
-
-              {/* Résultat du tirage de Relique */}
-              {rewardModalState?.droppedRelic ? (() => {
-                const r = rewardModalState.droppedRelic;
-                const rar = RARITY_META[r.rarity];
-                return (
-                  <View
-                    style={[
-                      styles.relicDropBox,
-                      { borderColor: rar.color, backgroundColor: rar.bg },
-                    ]}
-                  >
-                    <Text style={[styles.relicDropHeader, { color: rar.color }]}>
-                      ✨ NOUVELLE RELIQUE TROUVÉE ({rar.label.toUpperCase()}) !
-                    </Text>
-                    <Text style={styles.relicDropEmoji}>
-                      {renderRelicDisplayIcon(r)}
-                    </Text>
-                    <Text style={styles.relicDropName}>{r.name}</Text>
-                    <Text style={styles.relicDropSource}>{r.source}</Text>
-                    <Text style={styles.relicDropDesc}>{r.description}</Text>
-                  </View>
-                );
-              })() : (
-                <View style={styles.noDropBox}>
-                  <Text style={styles.noDropTitle}>
-                    Pas de relique sur ce tirage
-                  </Text>
-                  {rewardCure && rewardCure.status === 'active' && (
-                    <Text style={styles.noDropSub}>
-                      Ta jauge monte pour la prochaine validation :{' '}
-                      <Text style={{ color: '#FDBA74', fontWeight: '800' }}>
-                        {getCureDropInfo(rewardCure).label}
-                      </Text>
-                    </Text>
-                  )}
-                </View>
-              )}
-
-              {/* Micro-Journal */}
-              <Text style={styles.label}>Carnet de bord du jour</Text>
-              <Text style={styles.promptText}>{rewardLog?.prompt}</Text>
+              <Text style={styles.promptText}>{journalLog?.prompt}</Text>
               <TextInput
-                style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}
+                style={[
+                  styles.input,
+                  { minHeight: 90, textAlignVertical: 'top' },
+                ]}
                 multiline
-                placeholder="Écris quelques lignes (envoyé par email à la fin de la cure)..."
+                placeholder="Écris quelques lignes..."
                 placeholderTextColor="#6B7280"
                 value={journalDraft}
                 onChangeText={setJournalDraft}
               />
-
               <TouchableOpacity
                 style={styles.primaryBtn}
-                onPress={handleSaveJournalAndClose}
+                onPress={handleSaveJournal}
               >
-                <Text style={styles.primaryBtnText}>
-                  {rewardModalState?.justCompleted
-                    ? 'Voir ma Carte Bilan & Mon Journal'
-                    : 'Enregistrer'}
-                </Text>
+                <Text style={styles.primaryBtnText}>Enregistrer</Text>
               </TouchableOpacity>
-            </View>
-          </ScrollView>
-        </View>
-      </Modal>
-
-      {/* MODALE : MENU CACHÉ (•••) */}
-      <Modal visible={!!menuCure} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <Text style={styles.modalTitle}>{menuCure?.title}</Text>
-
-            <TouchableOpacity
-              style={styles.menuItemBtn}
-              onPress={() => {
-                const id = menuCure.id;
-                setMenuCureId(null);
-                setBilanCureId(id);
-              }}
-            >
-              <Text style={styles.menuItemText}>📸 Voir la Carte Bilan</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.menuItemBtn}
-              onPress={() => {
-                const target = menuCure;
-                setMenuCureId(null);
-                handleExportJournalEmail(target);
-              }}
-            >
-              <Text style={styles.menuItemText}>
-                ✉️ Envoyer les journaux par email ({menuCure?.logs.length || 0}{' '}
-                entrées)
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.menuItemBtn, { borderColor: '#7F1D1D' }]}
-              onPress={() => handleAbandonCure(menuCure)}
-            >
-              <Text style={[styles.menuItemText, { color: '#F87171' }]}>
-                Abandonner cette cure
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.ghostCenterBtn}
-              onPress={() => setMenuCureId(null)}
-            >
-              <Text style={styles.secondaryBtnText}>Fermer</Text>
-            </TouchableOpacity>
+            </ScrollView>
           </View>
         </View>
       </Modal>
 
-      {/* MODALE : CARTE BILAN + EXPORT EMAIL */}
-      <Modal visible={!!bilanCure} transparent animationType="slide">
+      {/* MENU CACHÉ (•••) — fonctionne depuis Home ET depuis Tag */}
+      <Modal
+        visible={!!menuCure}
+        transparent
+        animationType="fade"
+        onRequestClose={closeMenuModal}
+      >
         <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeMenuModal} />
+          <View style={styles.modalBox}>
+            <Text style={styles.modalTitle}>{menuCure?.title}</Text>
+
+            {!confirmAbandonMode ? (
+              <View>
+                <TouchableOpacity
+                  style={styles.menuItemBtn}
+                  onPress={() => {
+                    const id = menuCure.id;
+                    closeMenuModal();
+                    setBilanDroppedRelic(null);
+                    setBilanCureId(id);
+                  }}
+                >
+                  <Text style={styles.menuItemText}>
+                    📸 Voir la Carte Bilan
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.menuItemBtn}
+                  onPress={() => {
+                    const target = menuCure;
+                    closeMenuModal();
+                    handleExportJournalEmail(target);
+                  }}
+                >
+                  <Text style={styles.menuItemText}>
+                    ✉️ Envoyer le log par email ({menuCure?.logs.length || 0})
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.menuItemBtn, { borderColor: '#7F1D1D' }]}
+                  onPress={() => setConfirmAbandonMode(true)}
+                >
+                  <Text style={[styles.menuItemText, { color: '#F87171' }]}>
+                    Abandonner cette cure
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.ghostCenterBtn}
+                  onPress={closeMenuModal}
+                >
+                  <Text style={styles.secondaryBtnText}>Fermer</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View>
+                <Text style={styles.modalSub}>
+                  Cette cure sera retirée. Son XP restera dans « Souvenir
+                  d'efforts passés » sur {menuCure ? getTagObj(menuCure.tagId).label : ''}.
+                </Text>
+
+                <TouchableOpacity
+                  style={styles.menuItemBtn}
+                  onPress={() => {
+                    if (menuCure) handleExportJournalEmail(menuCure, 'abandoned');
+                  }}
+                >
+                  <Text style={styles.menuItemText}>
+                    ✉️ Envoyer le log par email avant
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.menuItemBtn,
+                    { backgroundColor: '#450A0A', borderColor: '#EF4444' },
+                  ]}
+                  onPress={() => {
+                    if (menuCure) handleConfirmAbandonExecute(menuCure);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.menuItemText,
+                      { color: '#FCA5A5', textAlign: 'center' },
+                    ]}
+                  >
+                    Abandonner définitivement
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.ghostCenterBtn}
+                  onPress={() => setConfirmAbandonMode(false)}
+                >
+                  <Text style={styles.secondaryBtnText}>Annuler</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* CARTE BILAN + EXPORT EMAIL */}
+      <Modal
+        visible={!!bilanCure}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          setBilanCureId(null);
+          setBilanDroppedRelic(null);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              setBilanCureId(null);
+              setBilanDroppedRelic(null);
+            }}
+          />
           {bilanCure &&
             (() => {
               const tag = getTagObj(bilanCure.tagId);
@@ -2363,77 +3064,446 @@ export default function App() {
                 0
               );
               const totalXp = bilanCure.logs.reduce(
-                (acc, l) => acc + (l.xpEarned || 0) + (l.bonusXp || 0),
+                (acc, l) =>
+                  acc + (l.xpEarned || 0) + (l.bonusXp || 0) + (l.welcomeXp || 0),
                 0
               );
+              const maxRun = computeMaxStreak(bilanCure.logs);
+              const rar = bilanDroppedRelic
+                ? RARITY_META[bilanDroppedRelic.rarity]
+                : null;
 
               return (
                 <View style={[styles.bilanCard, { borderColor: tag.color }]}>
-                  <Text style={styles.brand}>BARRE HAUTE</Text>
-                  <Text style={styles.bilanBadge}>
-                    {bilanCure.status === 'completed'
-                      ? '🏆 CURE ACCOMPLIE'
-                      : '⚡ PROGRESSION EN COURS'}
-                  </Text>
-
-                  <Text style={styles.bilanTitle}>{bilanCure.title}</Text>
-                  <Text style={[styles.bilanStatTag, { color: tag.color }]}>
-                    {tag.icon} {tag.label} • +{totalXp} XP
-                  </Text>
-
-                  <View style={styles.bilanNumbersBox}>
-                    <Text style={styles.bilanBigNumber}>
-                      {done} / {bilanCure.targetDays}
+                  <ScrollView>
+                    <Text style={styles.brand}>BARRE HAUTE</Text>
+                    <Text style={styles.bilanBadge}>
+                      {bilanCure.status === 'completed'
+                        ? '🏆 CURE ACCOMPLIE'
+                        : '⚡ PROGRESSION'}
                     </Text>
-                    <Text style={styles.bilanBigSub}>
-                      JOURS VALIDÉS ({pct} %)
+
+                    <Text style={styles.bilanTitle}>{bilanCure.title}</Text>
+                    <Text style={[styles.bilanStatTag, { color: tag.color }]}>
+                      {tag.icon} {tag.label} • +{totalXp} XP • Série max {maxRun}j
                     </Text>
-                    {bilanCure.trackingType === 'numeric' && (
-                      <Text style={[styles.bilanUnits, { color: tag.color }]}>
-                        {totalUnits} {bilanCure.unit} cumulés
+
+                    <View style={styles.bilanNumbersBox}>
+                      <Text style={styles.bilanBigNumber}>
+                        {done} / {bilanCure.targetDays}
                       </Text>
+                      <Text style={styles.bilanBigSub}>
+                        JOURS VALIDÉS ({pct} %)
+                      </Text>
+                      {bilanCure.trackingType === 'numeric' && (
+                        <Text style={[styles.bilanUnits, { color: tag.color }]}>
+                          {totalUnits} {bilanCure.unit} cumulés
+                        </Text>
+                      )}
+                    </View>
+
+                    {bilanDroppedRelic && rar && (
+                      <View
+                        style={[
+                          styles.relicDropBox,
+                          { borderColor: rar.color, backgroundColor: rar.bg },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.relicDropHeader, { color: rar.color }]}
+                        >
+                          RELIQUE DE FIN ({rar.label.toUpperCase()})
+                        </Text>
+                        <Text style={styles.relicDropEmoji}>
+                          {bilanDroppedRelic.icon}
+                        </Text>
+                        <Text style={styles.relicDropName}>
+                          {bilanDroppedRelic.name}
+                        </Text>
+                        <Text style={styles.relicDropDesc}>
+                          {bilanDroppedRelic.description}
+                        </Text>
+                      </View>
                     )}
-                  </View>
 
-                  <TouchableOpacity
-                    style={[styles.primaryBtn, { backgroundColor: tag.color }]}
-                    onPress={() => handleExportJournalEmail(bilanCure)}
-                  >
-                    <Text style={[styles.primaryBtnText, { color: '#0B0D11' }]}>
-                      ✉️ Recevoir mes journaux par email
-                    </Text>
-                  </TouchableOpacity>
-
-                  <View style={styles.completedActionsRow}>
                     <TouchableOpacity
-                      style={styles.smallActionBtn}
-                      onPress={() => handleShareJournalText(bilanCure)}
+                      style={[styles.primaryBtn, { backgroundColor: tag.color }]}
+                      onPress={() => handleExportJournalEmail(bilanCure)}
                     >
-                      <Text style={styles.smallActionText}>
-                        📤 Copier / Partager
+                      <Text
+                        style={[styles.primaryBtnText, { color: '#0B0D11' }]}
+                      >
+                        ✉️ Envoyer le log par email
                       </Text>
                     </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={styles.smallActionBtn}
-                      onPress={() => setBilanCureId(null)}
-                    >
-                      <Text style={styles.smallActionText}>Fermer</Text>
-                    </TouchableOpacity>
-                  </View>
+                    <View style={[styles.completedActionsRow, { marginTop: 10 }]}>
+                      <TouchableOpacity
+                        style={styles.smallActionBtn}
+                        onPress={() => handleShareJournalText(bilanCure)}
+                      >
+                        <Text style={styles.smallActionText}>
+                          📤 Partager
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.smallActionBtn}
+                        onPress={() => {
+                          setBilanCureId(null);
+                          setBilanDroppedRelic(null);
+                        }}
+                      >
+                        <Text style={styles.smallActionText}>Fermer</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </ScrollView>
                 </View>
               );
             })()}
         </View>
       </Modal>
 
-      {/* MODALE : RAPPEL QUOTIDIEN UNIQUE */}
-      <Modal visible={reminderModalOpen} transparent animationType="fade">
+      {/* RÉSULTATS DE TIRAGE DES JETONS */}
+      <Modal
+        visible={!!drawResultsState}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCloseDrawResults}
+      >
         <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (
+                drawResultsState &&
+                revealedCount < drawResultsState.items.length
+              ) {
+                setRevealedCount(drawResultsState.items.length);
+              } else {
+                handleCloseDrawResults();
+              }
+            }}
+          />
+          <View style={[styles.modalBox, { maxHeight: '85%' }]}>
+            <Text style={styles.brand}>TIRAGE</Text>
+            <Text style={styles.modalTitle}>
+              {drawResultsState?.items.length === 1
+                ? 'Résultat du jeton'
+                : `Rafale (${drawResultsState?.items.length || 0} jetons)`}
+            </Text>
+
+            <ScrollView style={{ marginVertical: 10 }}>
+              {drawResultsState?.items
+                .slice(0, revealedCount)
+                .map((res, idx) => {
+                  const rar = res.relic ? RARITY_META[res.relic.rarity] : null;
+                  return (
+                    <AnimatedRevealRow key={res.token.id}>
+                      {res.hit && res.relic && rar ? (
+                        <View
+                          style={[
+                            styles.drawHitCard,
+                            { borderColor: rar.color, backgroundColor: rar.bg },
+                          ]}
+                        >
+                          <Text style={styles.drawHitIcon}>
+                            {res.relic.icon}
+                          </Text>
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={[
+                                styles.drawTokenMeta,
+                                { color: rar.color },
+                              ]}
+                            >
+                              Jeton {idx + 1} · {formatPct(res.token.chance)}
+                              {res.token.isBoosted && !res.token.isFirstGift
+                                ? ' · Boosté'
+                                : ''}{' '}
+                              — {rar.label.toUpperCase()}
+                            </Text>
+                            <Text style={styles.drawHitName}>
+                              {res.relic.name}
+                            </Text>
+                            <Text style={styles.drawHitSource}>
+                              {res.relic.source}
+                            </Text>
+                          </View>
+                        </View>
+                      ) : (
+                        <View style={styles.drawMissCard}>
+                          <Text style={styles.drawMissText}>
+                            Jeton {idx + 1} · {formatPct(res.token.chance)}
+                            {res.token.isBoosted ? ' · Boosté' : ''} — Rien
+                          </Text>
+                        </View>
+                      )}
+                    </AnimatedRevealRow>
+                  );
+                })}
+            </ScrollView>
+
+            {drawResultsState &&
+            revealedCount < drawResultsState.items.length ? (
+              <TouchableOpacity
+                style={styles.secondaryBtnFull}
+                onPress={() => setRevealedCount(drawResultsState.items.length)}
+              >
+                <Text style={styles.secondaryBtnText}>Tout révéler</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={handleCloseDrawResults}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {drawResultsState?.showChapter1After ? 'Continuer' : 'Fermer'}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* POPUP DIRECTE CHAPITRE I (ONBOARDING OPTION 2) */}
+      <Modal
+        visible={chapter1PopupOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setChapter1PopupOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setChapter1PopupOpen(false)}
+          />
+          <View style={[styles.modalBox, { maxHeight: '85%' }]}>
+            <Text style={styles.brand}>CHRONIQUE DÉBLOQUÉE</Text>
+            <Text style={styles.modalTitle}>{LORE_CHAPTERS[0].title}</Text>
+            <ScrollView style={{ marginVertical: 10 }}>
+              <Text style={styles.loreBodyText}>{LORE_CHAPTERS[0].text}</Text>
+            </ScrollView>
+            <View style={styles.ch1NoteBox}>
+              <Text style={styles.ch1NoteText}>
+                Lire la suite requiert de troquer 3 reliques
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.primaryBtn}
+              onPress={() => setChapter1PopupOpen(false)}
+            >
+              <Text style={styles.primaryBtnText}>Fermer</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* LECTURE D'UN CHAPITRE */}
+      <Modal
+        visible={!!readingChapter}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setReadingChapter(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setReadingChapter(null)}
+          />
+          <View style={[styles.modalBox, { maxHeight: '85%' }]}>
+            <Text style={styles.brand}>CHRONIQUES DE LA BARRE HAUTE</Text>
+            <Text style={styles.modalTitle}>{readingChapter?.title}</Text>
+            <ScrollView style={{ marginVertical: 12 }}>
+              <Text style={styles.loreBodyText}>{readingChapter?.text}</Text>
+            </ScrollView>
+            <TouchableOpacity
+              style={styles.primaryBtn}
+              onPress={() => setReadingChapter(null)}
+            >
+              <Text style={styles.primaryBtnText}>Fermer</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* RELIQUE ULTIME DÉBLOQUÉE */}
+      <Modal
+        visible={ultimatePopupOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setUltimatePopupOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setUltimatePopupOpen(false)}
+          />
+          <View
+            style={[
+              styles.modalBox,
+              {
+                borderColor: '#F97316',
+                borderWidth: 2,
+                alignItems: 'center',
+              },
+            ]}
+          >
+            <Text style={styles.brand}>RELIQUE ULTIME</Text>
+            <Text style={{ fontSize: 48, marginVertical: 10 }}>
+              {ULTIMATE_RELIC_S1.icon}
+            </Text>
+            <Text style={styles.modalTitle}>{ULTIMATE_RELIC_S1.name}</Text>
+            <Text
+              style={[
+                styles.modalSub,
+                { textAlign: 'center', marginBottom: 14 },
+              ]}
+            >
+              {ULTIMATE_RELIC_S1.description}
+            </Text>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { width: '100%' }]}
+              onPress={() => setUltimatePopupOpen(false)}
+            >
+              <Text style={styles.primaryBtnText}>Exposer en vitrine</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* COMPTOIR DE TROC */}
+      <Modal
+        visible={!!barterChapter}
+        transparent
+        animationType="fade"
+        onRequestClose={handleDismissBarter}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={handleDismissBarter}
+          />
+          <View style={[styles.modalBox, { maxHeight: '85%' }]}>
+            <Text style={styles.brand}>COMPTOIR DE TROC</Text>
+            <Text style={styles.modalTitle}>{barterChapter?.title}</Text>
+            <View style={styles.barterMeterBox}>
+              <Text style={styles.barterMeterText}>
+                Offrande :{' '}
+                <Text
+                  style={{
+                    color:
+                      selectedPts >= (barterChapter?.costPoints || 0)
+                        ? '#10B981'
+                        : '#F97316',
+                    fontWeight: '900',
+                  }}
+                >
+                  {selectedPts} / {barterChapter?.costPoints} pt(s)
+                </Text>
+              </Text>
+            </View>
+
+            <ScrollView style={{ marginVertical: 10 }}>
+              {tradableRelics.length === 0 ? (
+                <Text style={styles.emptyHint}>
+                  Aucune relique troquable disponible pour l'instant.
+                </Text>
+              ) : (
+                tradableRelics.map((r) => {
+                  const owned = relicInventory[r.id] || 0;
+                  const chosen = barterSelection[r.id] || 0;
+                  const rar = RARITY_META[r.rarity];
+                  return (
+                    <View key={r.id} style={styles.barterRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.barterRelicName}>
+                          {r.icon} {r.name}
+                        </Text>
+                        <Text style={styles.barterRelicMeta}>
+                          <Text style={{ color: rar.color }}>{rar.label}</Text> •{' '}
+                          {rar.barterValue} pt(s) • Stock : {owned}
+                        </Text>
+                      </View>
+                      <View style={styles.barterControls}>
+                        <TouchableOpacity
+                          style={styles.barterStepBtn}
+                          onPress={() => toggleBarterRelic(r.id, -1)}
+                        >
+                          <Text style={styles.stepText}>-</Text>
+                        </TouchableOpacity>
+                        <Text style={styles.barterQtyText}>{chosen}</Text>
+                        <TouchableOpacity
+                          style={styles.barterStepBtn}
+                          onPress={() => toggleBarterRelic(r.id, 1)}
+                        >
+                          <Text style={styles.stepText}>+</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            <View style={styles.row}>
+              <TouchableOpacity
+                style={styles.secondaryBtn}
+                onPress={handleDismissBarter}
+              >
+                <Text style={styles.secondaryBtnText}>Annuler</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.secondaryBtn,
+                  {
+                    backgroundColor:
+                      selectedPts >= (barterChapter?.costPoints || 0)
+                        ? '#F97316'
+                        : '#262B36',
+                    borderColor:
+                      selectedPts >= (barterChapter?.costPoints || 0)
+                        ? '#F97316'
+                        : '#262B36',
+                  },
+                ]}
+                onPress={handleConfirmBarter}
+              >
+                <Text
+                  style={[
+                    styles.secondaryBtnText,
+                    {
+                      color:
+                        selectedPts >= (barterChapter?.costPoints || 0)
+                          ? '#0B0D11'
+                          : '#6B7280',
+                      fontWeight: '800',
+                    },
+                  ]}
+                >
+                  Confirmer
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* RAPPEL QUOTIDIEN UNIQUE (avec brouillon et confirmation d'abandon) */}
+      <Modal
+        visible={reminderModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={handleDismissReminder}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={handleDismissReminder}
+          />
           <View style={styles.modalBox}>
-            <Text style={styles.modalTitle}>Rappel quotidien unique</Text>
+            <Text style={styles.modalTitle}>Rappel quotidien</Text>
             <Text style={styles.modalSub}>
-              Une seule notification par jour pour l'ensemble de tes cures.
+              Une notification par jour pour toutes tes cures.
             </Text>
 
             <View style={styles.timeBox}>
@@ -2441,18 +3511,21 @@ export default function App() {
                 <TouchableOpacity
                   style={styles.stepBtn}
                   onPress={() =>
-                    setReminder((r) => ({ ...r, hour: (r.hour + 1) % 24 }))
+                    setReminderDraft((r) => ({ ...r, hour: (r.hour + 1) % 24 }))
                   }
                 >
                   <Text style={styles.stepText}>+</Text>
                 </TouchableOpacity>
                 <Text style={styles.timeValue}>
-                  {String(reminder.hour).padStart(2, '0')}h
+                  {String(reminderDraft.hour).padStart(2, '0')}h
                 </Text>
                 <TouchableOpacity
                   style={styles.stepBtn}
                   onPress={() =>
-                    setReminder((r) => ({ ...r, hour: (r.hour + 23) % 24 }))
+                    setReminderDraft((r) => ({
+                      ...r,
+                      hour: (r.hour + 23) % 24,
+                    }))
                   }
                 >
                   <Text style={styles.stepText}>-</Text>
@@ -2465,18 +3538,24 @@ export default function App() {
                 <TouchableOpacity
                   style={styles.stepBtn}
                   onPress={() =>
-                    setReminder((r) => ({ ...r, minute: (r.minute + 5) % 60 }))
+                    setReminderDraft((r) => ({
+                      ...r,
+                      minute: (r.minute + 5) % 60,
+                    }))
                   }
                 >
                   <Text style={styles.stepText}>+</Text>
                 </TouchableOpacity>
                 <Text style={styles.timeValue}>
-                  {String(reminder.minute).padStart(2, '0')}
+                  {String(reminderDraft.minute).padStart(2, '0')}
                 </Text>
                 <TouchableOpacity
                   style={styles.stepBtn}
                   onPress={() =>
-                    setReminder((r) => ({ ...r, minute: (r.minute + 55) % 60 }))
+                    setReminderDraft((r) => ({
+                      ...r,
+                      minute: (r.minute + 55) % 60,
+                    }))
                   }
                 >
                   <Text style={styles.stepText}>-</Text>
@@ -2485,7 +3564,7 @@ export default function App() {
             </View>
 
             <TouchableOpacity
-              style={styles.secondaryBtn}
+              style={styles.secondaryBtnFull}
               onPress={handleTestNotification}
             >
               <Text style={styles.secondaryBtnText}>Tester la notif (3 s)</Text>
@@ -2494,14 +3573,12 @@ export default function App() {
             <View style={[styles.row, { marginTop: 12 }]}>
               <TouchableOpacity
                 style={styles.secondaryBtn}
-                onPress={async () => {
-                  const updated = { ...reminder, enabled: !reminder.enabled };
-                  await persistAll({ reminder: updated });
-                  await scheduleGlobalReminder(updated);
-                }}
+                onPress={() =>
+                  setReminderDraft((r) => ({ ...r, enabled: !r.enabled }))
+                }
               >
                 <Text style={styles.secondaryBtnText}>
-                  {reminder.enabled ? 'Désactiver' : 'Activer'}
+                  {reminderDraft.enabled ? 'Désactiver' : 'Activer'}
                 </Text>
               </TouchableOpacity>
 
@@ -2511,9 +3588,10 @@ export default function App() {
                   { backgroundColor: '#F97316', borderColor: '#F97316' },
                 ]}
                 onPress={async () => {
-                  await persistAll({ reminder });
-                  await scheduleGlobalReminder(reminder);
+                  await persistAll({ reminder: reminderDraft });
+                  await scheduleGlobalReminder(reminderDraft);
                   setReminderModalOpen(false);
+                  showToast('Rappel enregistré', '#F97316');
                 }}
               >
                 <Text
@@ -2534,78 +3612,96 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: '#0F1115',
+  },
   container: {
     flexGrow: 1,
     backgroundColor: '#0F1115',
-    paddingHorizontal: 18,
-    paddingTop: 52,
+    paddingHorizontal: 16,
+    paddingTop: 48,
     paddingBottom: 40,
+  },
+  toastBox: {
+    position: 'absolute',
+    top: 46,
+    left: 16,
+    right: 16,
+    backgroundColor: '#1E232E',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#374151',
+    borderLeftWidth: 4,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    zIndex: 9999,
+    elevation: 10,
+  },
+  toastText: {
+    color: '#F9FAFB',
+    fontSize: 13,
+    fontWeight: '800',
   },
   topBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 14,
+    gap: 6,
   },
   topRightPills: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'center',
+    gap: 6,
   },
   brand: {
     color: '#F97316',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '900',
-    letterSpacing: 1.5,
+    letterSpacing: 1.4,
   },
   momentumPill: {
     backgroundColor: '#261912',
     borderWidth: 1,
     borderColor: '#F97316',
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 99,
   },
   momentumText: {
     color: '#FDBA74',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
   },
   reminderPill: {
     backgroundColor: '#181B22',
     borderWidth: 1,
     borderColor: '#2E3442',
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 99,
+  },
+  iconMenuPill: {
+    backgroundColor: '#181B22',
+    borderWidth: 1,
+    borderColor: '#2E3442',
+    paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 99,
   },
   reminderPillText: {
     color: '#E5E7EB',
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
   },
   charCard: {
     backgroundColor: '#161920',
     borderRadius: 16,
-    padding: 12,
+    padding: 10,
     borderWidth: 1,
     borderColor: '#262B36',
     marginBottom: 12,
-  },
-  charCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  charCardTitle: {
-    color: '#E5E7EB',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
-  },
-  charCardHint: {
-    color: '#6B7280',
-    fontSize: 11,
   },
   fiveColsRow: {
     flexDirection: 'row',
@@ -2617,7 +3713,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0F1115',
     borderRadius: 10,
     paddingVertical: 8,
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
     alignItems: 'center',
     borderWidth: 1,
   },
@@ -2653,17 +3749,19 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '600',
   },
-  sanctuaryBanner: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  sanctuaryCard: {
     backgroundColor: '#1A1824',
     borderWidth: 1,
     borderColor: '#4C3D75',
     borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginBottom: 18,
+    padding: 13,
+    marginBottom: 16,
+    gap: 10,
+  },
+  sanctuaryTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   sanctuaryBannerTitle: {
     color: '#F3E8FF',
@@ -2680,6 +3778,65 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
+  claimBtn: {
+    backgroundColor: '#F97316',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  claimBtnText: {
+    color: '#0B0D11',
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  purseRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderTopColor: '#2E2647',
+    paddingTop: 10,
+    gap: 8,
+  },
+  purseTitle: {
+    color: '#E5E7EB',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  purseBoostHint: {
+    color: '#FDBA74',
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  purseBtns: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  drawActionBtn: {
+    backgroundColor: '#3B2F63',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  drawActionText: {
+    color: '#F3E8FF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  drawActionBtnAll: {
+    backgroundColor: '#0F1115',
+    borderWidth: 1,
+    borderColor: '#6D5A9E',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  drawActionAllText: {
+    color: '#DDD6FE',
+    fontSize: 12,
+    fontWeight: '700',
+  },
   sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -2690,10 +3847,6 @@ const styles = StyleSheet.create({
     color: '#F9FAFB',
     fontSize: 16,
     fontWeight: '800',
-  },
-  noPunishHint: {
-    color: '#6B7280',
-    fontSize: 11,
   },
   cureCard: {
     backgroundColor: '#181B22',
@@ -2756,7 +3909,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 8,
   },
   progressLabel: {
     fontSize: 13,
@@ -2773,7 +3926,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#0F1115',
     borderRadius: 99,
     overflow: 'hidden',
-    marginBottom: 10,
   },
   barFill: {
     height: '100%',
@@ -2782,34 +3934,7 @@ const styles = StyleSheet.create({
   miniGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 4,
-    marginBottom: 10,
-  },
-  miniBlock: {
-    width: 11,
-    height: 11,
-    borderRadius: 3,
-    backgroundColor: '#252A36',
-    borderWidth: 1,
-    borderColor: '#323848',
-  },
-  moreBlocksText: {
-    color: '#9CA3AF',
-    fontSize: 10,
-    marginLeft: 4,
-  },
-  oddsBadgeRow: {
-    backgroundColor: '#0F1115',
-    borderRadius: 8,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    marginBottom: 8,
-    alignItems: 'center',
-  },
-  oddsBadgeText: {
-    color: '#9CA3AF',
-    fontSize: 12,
-    fontWeight: '700',
+    marginBottom: 12,
   },
   validateBtn: {
     paddingVertical: 12,
@@ -2823,7 +3948,7 @@ const styles = StyleSheet.create({
   completedActionsRow: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 6,
+    marginTop: 4,
   },
   smallActionBtn: {
     flex: 1,
@@ -2839,20 +3964,41 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  pastEffortsRow: {
+    marginTop: 22,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: '#14171D',
+    borderWidth: 1,
+    borderColor: '#232833',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  pastEffortsLabel: {
+    color: '#9CA3AF',
+    fontSize: 13,
+    fontStyle: 'italic',
+  },
+  pastEffortsXp: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
   emptyCard: {
     backgroundColor: '#181B22',
     borderRadius: 14,
     padding: 20,
     borderWidth: 1,
     borderColor: '#262B36',
-    marginBottom: 18,
+    marginBottom: 16,
     alignItems: 'center',
   },
   emptyTitle: {
     color: '#F9FAFB',
     fontSize: 16,
     fontWeight: '800',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   emptySub: {
     color: '#9CA3AF',
@@ -2868,7 +4014,7 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     backgroundColor: '#F97316',
-    paddingVertical: 15,
+    paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
     marginTop: 6,
@@ -2888,7 +4034,7 @@ const styles = StyleSheet.create({
   },
   heading: {
     color: '#F9FAFB',
-    fontSize: 25,
+    fontSize: 24,
     fontWeight: '800',
     marginTop: 4,
     marginBottom: 14,
@@ -3008,13 +4154,9 @@ const styles = StyleSheet.create({
   choiceTextActive: {
     color: '#F97316',
   },
-  choiceSubHint: {
-    color: '#6B7280',
-    fontSize: 10,
-    marginTop: 3,
-  },
   quickChipsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginBottom: 6,
   },
@@ -3028,12 +4170,6 @@ const styles = StyleSheet.create({
     color: '#E5E7EB',
     fontSize: 12,
     fontWeight: '700',
-  },
-  relicRuleHint: {
-    color: '#9CA3AF',
-    fontSize: 11,
-    lineHeight: 16,
-    marginBottom: 6,
   },
   tagHeroCard: {
     borderRadius: 16,
@@ -3064,31 +4200,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     marginBottom: 12,
-  },
-  sanctuaryStatsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 14,
-  },
-  sanctuaryStatBox: {
-    flex: 1,
-    backgroundColor: '#181B22',
-    borderRadius: 12,
-    padding: 10,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#262B36',
-  },
-  sanctuaryStatNum: {
-    color: '#F9FAFB',
-    fontSize: 16,
-    fontWeight: '900',
-  },
-  sanctuaryStatLbl: {
-    color: '#9CA3AF',
-    fontSize: 10,
-    marginTop: 2,
-    textAlign: 'center',
   },
   filterChip: {
     backgroundColor: '#181B22',
@@ -3128,12 +4239,13 @@ const styles = StyleSheet.create({
   },
   relicLockedIcon: {
     fontSize: 22,
-    opacity: 0.6,
+    opacity: 0.45,
   },
   relicLockedTitle: {
-    color: '#6B7280',
+    color: '#4B5563',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: 1.5,
   },
   relicLockedMeta: {
     color: '#4B5563',
@@ -3228,7 +4340,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 10,
+    marginBottom: 8,
   },
   chapterTitle: {
     flex: 1,
@@ -3244,14 +4356,68 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
   },
-  chapterLockedHint: {
-    color: '#6B7280',
-    fontSize: 12,
-  },
   loreBodyText: {
     color: '#E5E7EB',
     fontSize: 15,
     lineHeight: 24,
+  },
+  ch1NoteBox: {
+    backgroundColor: '#261912',
+    borderWidth: 1,
+    borderColor: '#F97316',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 8,
+    alignItems: 'center',
+  },
+  ch1NoteText: {
+    color: '#FDBA74',
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  drawHitCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 8,
+  },
+  drawHitIcon: {
+    fontSize: 30,
+  },
+  drawTokenMeta: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.4,
+  },
+  drawHitName: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  drawHitSource: {
+    color: '#D1D5DB',
+    fontSize: 11,
+    fontStyle: 'italic',
+  },
+  drawMissCard: {
+    backgroundColor: '#0F1115',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#232833',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 8,
+  },
+  drawMissText: {
+    color: '#6B7280',
+    fontSize: 12,
+    fontWeight: '700',
   },
   barterMeterBox: {
     backgroundColor: '#0F1115',
@@ -3307,15 +4473,35 @@ const styles = StyleSheet.create({
     minWidth: 16,
     textAlign: 'center',
   },
+  faqItem: {
+    marginBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#262B36',
+    paddingBottom: 10,
+  },
+  faqQ: {
+    color: '#F9FAFB',
+    fontSize: 14,
+    fontWeight: '800',
+    marginBottom: 4,
+  },
+  faqA: {
+    color: '#D1D5DB',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  tutorialText: {
+    color: '#E5E7EB',
+    fontSize: 15,
+    lineHeight: 22,
+    marginTop: 8,
+    marginBottom: 14,
+  },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.82)',
     justifyContent: 'center',
     padding: 18,
-  },
-  modalScrollCenter: {
-    flexGrow: 1,
-    justifyContent: 'center',
   },
   modalBox: {
     backgroundColor: '#181B22',
@@ -3334,13 +4520,8 @@ const styles = StyleSheet.create({
   modalSub: {
     color: '#9CA3AF',
     fontSize: 13,
+    lineHeight: 19,
     marginBottom: 10,
-  },
-  xpGainLine: {
-    color: '#10B981',
-    fontSize: 14,
-    fontWeight: '800',
-    marginBottom: 12,
   },
   relicDropBox: {
     borderWidth: 2,
@@ -3365,35 +4546,11 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     textAlign: 'center',
   },
-  relicDropSource: {
-    color: '#D1D5DB',
-    fontSize: 11,
-    fontStyle: 'italic',
-    marginTop: 2,
-    marginBottom: 6,
-  },
   relicDropDesc: {
     color: '#F3F4F6',
     fontSize: 12,
     textAlign: 'center',
     lineHeight: 17,
-  },
-  noDropBox: {
-    backgroundColor: '#0F1115',
-    borderWidth: 1,
-    borderColor: '#262B36',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 10,
-  },
-  noDropTitle: {
-    color: '#D1D5DB',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  noDropSub: {
-    color: '#9CA3AF',
-    fontSize: 12,
     marginTop: 4,
   },
   promptText: {
@@ -3430,6 +4587,15 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
   },
+  secondaryBtnFull: {
+    backgroundColor: '#0F1115',
+    borderWidth: 1,
+    borderColor: '#2E3442',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    marginTop: 6,
+  },
   secondaryBtnText: {
     color: '#E5E7EB',
     fontSize: 13,
@@ -3438,8 +4604,9 @@ const styles = StyleSheet.create({
   bilanCard: {
     backgroundColor: '#12151C',
     borderRadius: 20,
-    padding: 22,
+    padding: 20,
     borderWidth: 2,
+    maxHeight: '86%',
   },
   bilanBadge: {
     color: '#F9FAFB',
@@ -3449,39 +4616,39 @@ const styles = StyleSheet.create({
   },
   bilanTitle: {
     color: '#FFFFFF',
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: '900',
-    marginTop: 8,
+    marginTop: 6,
   },
   bilanStatTag: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
     marginTop: 4,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   bilanNumbersBox: {
     backgroundColor: '#0B0D11',
     borderRadius: 14,
-    padding: 18,
+    padding: 16,
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   bilanBigNumber: {
     color: '#FFFFFF',
-    fontSize: 38,
+    fontSize: 36,
     fontWeight: '900',
   },
   bilanBigSub: {
     color: '#9CA3AF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1,
     marginTop: 2,
   },
   bilanUnits: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '800',
-    marginTop: 8,
+    marginTop: 6,
   },
   timeBox: {
     flexDirection: 'row',
